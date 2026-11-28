@@ -775,7 +775,7 @@ const IND_DEFAULTS = {
   atr: { len: 14, src: 'real', smooth: 'rma', color: '#f06292' },
   vprof: { mode: 'session', day: 'broker', rows: 24, va: 70, width: 30, showVA: true, last: 'all',
            cUp: '#1592e6', cDn: '#fbc123', cPoc: '#ff5252' },
-  pconf: { fvgOn: true, volOn: true, slOn: false, atOnly: false, look: 300, fvgMax: 6, fvgMin: 0.3, band: 0.25, buf: 0.5, cUp: '#26a69a', cDn: '#ef5350' },
+  pconf: { fvgOn: true, volOn: true, slOn: false, slMode: 'sweep', swN: 2, swK: 3, swBuf: 0.1, atOnly: false, look: 300, fvgMax: 6, fvgMin: 0.3, band: 0.25, buf: 0.5, cUp: '#26a69a', cDn: '#ef5350' },
   foot: { step: 'auto', show: 'bidask', imb: 3, cBuy: '#26a69a', cSell: '#ef5350' },
   cvd: { show: 'cvd', reset: 'session', day: 'broker', color: '#ffb74d', cUp: '#26a69a', cDn: '#ef5350' },
   hswitch: { doji: 'ha', last: '5', minRun: 1, alpha: '0.12', border: 1, forming: true, labels: true, iv: '', on_custom: false, c_custom: '#ffffff',
@@ -2922,7 +2922,11 @@ function renderPanel() {
       `<label title="Fair value gaps: a 3-candle imbalance (the 1st and 3rd candle do not overlap) that price has not filled yet. Drawn as a box. They often act as support / resistance and show where a stop is safer."><input type="checkbox" data-k="fvgOn" ${ind.fvgOn !== false ? 'checked' : ''}> FVG boxes</label>` +
       `<label title="Show only the FVGs that sit on a pivot level"><input type="checkbox" data-k="atOnly" ${ind.atOnly ? 'checked' : ''}> only at pivots</label>` +
       `<label title="Volume traded around each pivot level (right edge of the chart): HIGH = price accepted there (strong level, price tends to stall), LOW = price ran through it."><input type="checkbox" data-k="volOn" ${ind.volOn !== false ? 'checked' : ''}> Volume at pivots</label>` +
-      `<label title="A stop-loss IDEA for the nearest pivot below price (long) and above price (short): beyond the level by a buffer, and beyond a nearby unfilled FVG. A hint to think with, not advice."><input type="checkbox" data-k="slOn" ${ind.slOn ? 'checked' : ''}> Stop ideas</label>` +
+      `<label title="A stop-loss IDEA drawn as a dashed line for a buy (below price) and a sell (above price). A hint to think with, not advice."><input type="checkbox" data-k="slOn" ${ind.slOn ? 'checked' : ''}> Stop ideas</label>` +
+      `<label title="Behind liquidity sweeps: the stop goes beyond the last stop hunts (a wick that took an earlier swing low / high and closed back). Beyond the pivot level: the level plus a buffer, and past a nearby FVG.">based on <select data-k="slMode">` + [['sweep', 'last stop hunts (sweeps)'], ['level', 'pivot level + FVG']].map(([v, t]) => `<option value="${v}" ${ind.slMode === v ? 'selected' : ''}>${t}</option>`).join('') + `</select></label>` +
+      `<label title="How many of the latest stop hunts the stop should sit behind (2 = behind the two latest)">Sweeps <input type="number" data-k="swN" min="1" max="6" step="1" value="${ind.swN}" style="width:42px"></label>` +
+      `<label title="How many candles on each side make a swing high / low. Bigger = only larger swings count. On a 1 second chart 5 to 8 filters the noise.">Swing size <input type="number" data-k="swK" min="1" max="30" step="1" value="${ind.swK}" style="width:46px"></label>` +
+      `<label title="Extra room beyond the sweep, as a part of the ATR(14)">Sweep buffer <input type="number" data-k="swBuf" min="0" max="3" step="0.05" value="${ind.swBuf}" style="width:52px"> ATR</label>` +
       `<label title="How many candles back to look">Look back <input type="number" data-k="look" min="30" max="3000" step="10" value="${ind.look}" style="width:60px"></label>` +
       `<label title="Most FVG boxes shown (the ones closest to price)">Max FVG <input type="number" data-k="fvgMax" min="1" max="30" step="1" value="${ind.fvgMax}" style="width:46px"></label>` +
       `<label title="Smallest FVG shown, as a part of the ATR(14): 0.3 ignores tiny gaps">Min size <input type="number" data-k="fvgMin" min="0" max="5" step="0.1" value="${ind.fvgMin}" style="width:50px"> ATR</label>` +
@@ -3178,8 +3182,8 @@ function renderPanel() {
         const k = el.dataset.k;
         if (ind.type === 'pconf') {
           if (el.type === 'checkbox') ind[k] = el.checked;
-          else if (el.type === 'color') ind[k] = el.value;
-          else { const v = Number(el.value); if (!(v > 0 || (k === 'fvgMin' && v === 0))) return; ind[k] = k === 'look' || k === 'fvgMax' ? Math.floor(v) : v; }
+          else if (el.type === 'color' || k === 'slMode') ind[k] = el.value;
+          else { const v = Number(el.value); if (!(v > 0 || ((k === 'fvgMin' || k === 'swBuf') && v === 0))) return; ind[k] = k === 'look' || k === 'fvgMax' || k === 'swN' || k === 'swK' ? Math.floor(v) : v; }
           bump(); saveInds(); legend(null); return;
         }
         if (ind.type === 'sess') {
@@ -4619,7 +4623,7 @@ function pconfCalc(ind) {
   const n = raw.length;
   if (!n) return { warn: '', fvg: [], lv: [], atr: 0 };
   const pind = inds.find(i => i.type === 'pivot' && i.visible !== false && i.piv && i.piv.length && !i.pivWarn);
-  const last = raw[n - 1], key = [n, last[2], last[3], last[4], tf, pind ? pind.id + ':' + pind.piv.length + ':' + pind.piv[pind.piv.length - 1].start : 'none', ind.look, ind.fvgMin, ind.band, ind.buf, ind.fvgMax, ind.atOnly].join('|');
+  const last = raw[n - 1], key = [n, last[2], last[3], last[4], tf, pind ? pind.id + ':' + pind.piv.length + ':' + pind.piv[pind.piv.length - 1].start : 'none', ind.look, ind.fvgMin, ind.band, ind.buf, ind.fvgMax, ind.atOnly, ind.swK].join('|');
   if (PCONFC[ind.id] && PCONFC[ind.id].key === key) return PCONFC[ind.id].val;
   const look = Math.max(30, ind.look | 0), i0 = Math.max(2, n - look);
   let a = 0; const L = 14;                                            // ATR(14), Wilder
@@ -4660,10 +4664,21 @@ function pconfCalc(ind) {
     if (ind.atOnly && !z.at) continue;
     fv.push(z);
   }
+  /* liquidity sweeps ("stop hunts"): a candle whose wick goes beyond an earlier swing low / high and then closes back inside it */
+  const K = Math.max(1, ind.swK | 0), swLo = [], swHi = [];
+  for (let j = Math.max(K, n - look); j < n - K; j++) {
+    let isL = true, isH = true;
+    for (let m = 1; m <= K && (isL || isH); m++) { if (raw[j - m][3] < raw[j][3] || raw[j + m][3] <= raw[j][3]) isL = false; if (raw[j - m][2] > raw[j][2] || raw[j + m][2] >= raw[j][2]) isH = false; }
+    for (let i = j + K + 1; i < n && (isL || isH); i++) {
+      if (isL && raw[i][3] < raw[j][3]) { if (raw[i][4] > raw[j][3]) swLo.push({ i, p: raw[i][3], lvl: raw[j][3] }); isL = false; }        // wick took the low and closed back above it
+      if (isH && raw[i][2] > raw[j][2]) { if (raw[i][4] < raw[j][2]) swHi.push({ i, p: raw[i][2], lvl: raw[j][2] }); isH = false; }
+    }
+  }
+  swLo.sort((a, b) => b.i - a.i); swHi.sort((a, b) => b.i - a.i);
   const px = last[4];
   fv.sort((p, q) => Math.abs((p.hi + p.lo) / 2 - px) - Math.abs((q.hi + q.lo) / 2 - px));
   fv = fv.slice(0, Math.max(1, ind.fvgMax | 0));
-  const val = { warn: pind || ind.fvgOn !== false && !ind.volOn && !ind.slOn ? '' : 'add a Pivot points indicator for volume / stop ideas', fvg: fv, lv, atr, band, px };
+  const val = { warn: pind || ind.fvgOn !== false && !ind.volOn && !ind.slOn ? '' : 'add a Pivot points indicator for volume / stop ideas', fvg: fv, lv, atr, band, px, swLo, swHi };
   if (!pind && (ind.volOn !== false || ind.slOn)) val.warn = 'add a Pivot points indicator for volume / stop ideas';
   PCONFC[ind.id] = { key, val }; return val;
 }
@@ -4689,20 +4704,36 @@ function drawPconf() {
       ctx.globalAlpha = 0.95; ctx.textAlign = 'right'; ctx.fillStyle = col;
       ctx.fillText(`${l.name}  ${l.share.toFixed(0)}% vol${l.tag ? '  ' + l.tag : ''}`, pw - w - 8, y + 3); ctx.textAlign = 'left'; ctx.globalAlpha = 1;
     }
-    if (ind.slOn && c.lv.length) {                                     // stop ideas: beyond the level + buffer, and beyond a nearby unfilled FVG
+    if (ind.slOn) {
+      const spr = status && status.ask != null && status.bid != null ? Math.max(0, status.ask - status.bid) : 0;
+      const tri = (i, p, d) => { const x = l2x(i), y = series.priceToCoordinate(p); if (x == null || y == null) return; ctx.beginPath(); ctx.moveTo(x, y + d * 2); ctx.lineTo(x - 4, y + d * 9); ctx.lineTo(x + 4, y + d * 9); ctx.closePath(); ctx.fill(); };
+      const line = (sl, d, why) => {
+        const y = series.priceToCoordinate(sl); if (y == null) return;
+        const col = d > 0 ? ind.cUp : ind.cDn, x0 = Math.max(0, pw - 330);
+        ctx.globalAlpha = 0.95; ctx.strokeStyle = col; ctx.lineWidth = 1.5; ctx.setLineDash([2, 3]); ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(pw, y); ctx.stroke(); ctx.setLineDash([]);
+        ctx.fillStyle = col; ctx.textAlign = 'right';
+        ctx.fillText(`${d > 0 ? 'BUY' : 'SELL'} stop idea ${fmt(sl)}  (${Math.abs(c.px - sl).toFixed(2)} from price; ${why})`, pw - 4, y + (d > 0 ? 12 : -4)); ctx.textAlign = 'left'; ctx.globalAlpha = 1;
+      };
+      if (ind.slMode !== 'level') {                                    // behind the last N liquidity sweeps
+        const N = Math.max(1, ind.swN | 0), buf = c.atr * ind.swBuf;
+        const lo = c.swLo.filter(z => z.p < c.px).slice(0, N), hi = c.swHi.filter(z => z.p > c.px).slice(0, N);
+        ctx.fillStyle = ind.cUp; ctx.globalAlpha = 0.9; lo.forEach(z => tri(z.i, z.p, 1)); ctx.fillStyle = ind.cDn; hi.forEach(z => tri(z.i, z.p, -1)); ctx.globalAlpha = 1;
+        if (lo.length) line(Math.min(...lo.map(z => z.p)) - buf, 1, `below the last ${lo.length} sweep${lo.length > 1 ? 's' : ''} of lows`);
+        if (hi.length) line(Math.max(...hi.map(z => z.p)) + buf + spr, -1, `above the last ${hi.length} sweep${hi.length > 1 ? 's' : ''} of highs, incl. spread`);
+        if (!lo.length && !hi.length) { ctx.fillStyle = '#90a4ae'; ctx.textAlign = 'right'; ctx.fillText('no stop hunts found in the look-back: raise Look back or lower Swing size', pw - 4, 40); ctx.textAlign = 'left'; }
+        return;
+      }
+      if (!c.lv.length) return;
       const buf = c.atr * ind.buf, below = c.lv.filter(l => l.v < c.px).sort((a, b) => b.v - a.v)[0], above = c.lv.filter(l => l.v > c.px).sort((a, b) => a.v - b.v)[0];
       const idea = (l, d) => {
         if (!l) return;
-        let sl = l.v - d * buf, why = `${(buf).toFixed(2)} beyond ${l.name}`;
-        for (const z of c.fvg) {                                       // an FVG right at the level: put the stop past its far edge
+        let sl = l.v - d * buf, why = `${buf.toFixed(2)} beyond ${l.name}`;
+        for (const z of c.fvg) {
           if (z.hi < l.v - c.band || z.lo > l.v + c.band) continue;
           const e = d > 0 ? z.lo - c.atr * 0.1 : z.hi + c.atr * 0.1;
           if (d > 0 ? e < sl : e > sl) { sl = e; why = `past the FVG at ${l.name}`; }
         }
-        const y = series.priceToCoordinate(sl); if (y == null) return;
-        const col = d > 0 ? ind.cUp : ind.cDn, x0 = Math.max(0, pw - 260);
-        ctx.globalAlpha = 0.9; ctx.strokeStyle = col; ctx.lineWidth = 1.5; ctx.setLineDash([2, 3]); ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(pw, y); ctx.stroke(); ctx.setLineDash([]);
-        ctx.fillStyle = col; ctx.textAlign = 'right'; ctx.fillText(`${d > 0 ? 'long' : 'short'} stop idea ${fmt(sl)} (${why})`, pw - 4, y + (d > 0 ? 12 : -4)); ctx.textAlign = 'left'; ctx.globalAlpha = 1;
+        line(sl + (d < 0 ? spr : 0), d, why);
       };
       idea(below, 1); idea(above, -1);
     }
