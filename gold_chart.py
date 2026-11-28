@@ -46,6 +46,7 @@ MAX_BASE_BARS = 99000    # most MT5 bars requested at once (MT5 'Max bars in cha
 PORT = 8765
 POLL_SEC = 0.25          # how often new ticks are pulled from MT5
 MAX_BARS_SENT = 60000    # newest bars sent to the browser for tick-built charts
+MAX_RENKO_SENT = 150000  # Renko / Kagi send more: every brick of the history (small bricks make a lot of them)
 ALLOW_TRADING = True     # False = the chart can never send orders (Buy / Sell panel only shows the plan)
 ORDER_DEVIATION = 20     # minimum slippage allowed for market orders, in points
 SLIPPAGE_SPREADS = 1     # ...or this many times the current spread, whichever is larger (avoids requotes on gold)
@@ -365,10 +366,40 @@ def builder_for(sym, kind, p):
                 BUILDERS.pop(next(iter(BUILDERS)))
     st = store_for(sym)
     with bd.lock:
+        if kind in ("renko", "renkow", "kagi") and not getattr(bd, "seeded", False):
+            bd.seeded = True                          # older history for Renko / Kagi: 1 minute bars turned into ticks
+            try:
+                t0, b0 = synth_ticks(sym, st)
+                if len(t0):
+                    bd.feed(t0, b0)
+            except Exception as e:
+                print("synth_ticks:", e)
         t, b, n = st.view(bd.done)
         bd.feed(t, b)
         bd.done = n
     return bd
+
+
+SYNTH_DAYS = 60            # how far back Renko / Kagi are built from 1 minute bars, before the recorded ticks start
+
+
+def synth_ticks(sym, st):
+    """Ticks are only kept for TICK_HISTORY_DAYS. For Renko / Kagi the older part comes from MT5 1 minute bars: each bar
+    becomes four prices in the order open, low, high, close (up bar) or open, high, low, close (down bar)."""
+    t, b, _ = st.view(0)
+    until = int(t[0]) if len(t) else int(time.time() * 1000)
+    with MT5_LOCK:
+        r = mt5.copy_rates_range(sym, mt5.TIMEFRAME_M1, utc_dt(until - SYNTH_DAYS * 86400000), utc_dt(until))
+    if r is None or not len(r):
+        return np.empty(0, np.int64), np.empty(0)
+    ts = r["time"].astype(np.int64) * 1000
+    keep = ts + 60000 <= until
+    o, h, l, c, ts = r["open"][keep], r["high"][keep], r["low"][keep], r["close"][keep], ts[keep]
+    up = c >= o
+    p1, p2 = np.where(up, l, h), np.where(up, h, l)
+    price = np.column_stack([o, p1, p2, c]).ravel().astype(float)
+    tm = (ts[:, None] + np.array([0, 15000, 30000, 45000], np.int64)[None, :]).ravel()
+    return tm, price
 
 
 # ---------------- minute+ intervals from MT5 bar history ----------------
@@ -1373,7 +1404,7 @@ def get_bars(sym, kind, p, since, wick=False):
                 hi = mid
         out = [list(r) for r in rows[lo:]]
     else:
-        out = [list(r) for r in rows[-MAX_BARS_SENT:]]
+        out = [list(r) for r in rows[-(MAX_RENKO_SENT if kind in ("renko", "kagi") else MAX_BARS_SENT):]]
     extra = {"cnt": bd.cnt} if kind == "tick" else {}
     return out, extra
 

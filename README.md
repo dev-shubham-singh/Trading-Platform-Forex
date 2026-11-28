@@ -277,3 +277,7 @@ Indicators > **Zone trades (R1-R2 / S1-S2 entry + stop)** (needs Pivot points). 
 
 ## Renko wicks
 On a Renko chart a **Wicks** tick box appears next to the brick size. With it on, a brick shows how far price went against it before the move was completed (the low of an up brick, the high of a down brick) and how far it pushed beyond the last brick of a run. Works for MT5 and the India chart; restart the server once after updating.
+
+## Renko / Kagi: more history, pivots always there
+- **History:** ticks are kept for 3 days, so Renko / Kagi used to start there. Older history (up to 60 days) is now built from MT5 1 minute bars (each bar becomes open, low, high, close, or open, high, low, close for a down bar), so the older bricks are an approximation and the recent ones are exact. Up to 150,000 bricks are sent (small bricks make many).
+- **Pivot points** on Renko, Kagi, tick and second charts are now calculated from the real 1 minute candles (1 hour candles for periods of 4h or more), traditional formula, so they show whatever the brick size and however little the bricks cover.

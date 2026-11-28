@@ -1139,8 +1139,35 @@ function computePivots(ind) {
     return;
   }
   const iv = parseIv(ind.iv);
+  if (iv && iv.kind === 'time' && iv.n >= 60 && !(kind === 'time' && tfSec >= 60)) {      // Renko, Kagi, tick and second charts: the levels come from real minute / hour candles
+    const e = pivSource(iv.n);
+    ind.piv = e.rows && raw.length ? pivotCalc(e.rows, iv.n, ind.ptype, ind.nlev, anchor) : [];
+    ind.pivWarn = e.rows ? (ind.piv.length ? '' : 'not enough history for this pivot period') : e.err ? 'pivot data: ' + e.err : 'loading pivot data...';
+    return;
+  }
   ind.piv = iv && iv.kind === 'time' && raw.length ? pivotCalc(raw, iv.n, ind.ptype, ind.nlev, anchor) : [];
   ind.pivWarn = kind === 'time' && iv && iv.n < tfSec ? `pivot period ${ind.iv} is shorter than the chart interval ${tf}` : '';
+}
+/* Pivot levels on charts that are not made of minute candles (Renko, Kagi, ticks, seconds): the previous period's high, low and
+   close are read from the server's real 1 minute candles (1 hour candles for periods of 4h or more), so the levels are the
+   traditional ones and always there, whatever the brick size or how little history the bricks cover. */
+const PIVSRC = {};
+function pivSource(T) {
+  const base = T >= 14400 ? 3600 : 60, key = symbol + '|' + base;
+  let e = PIVSRC[key];
+  if (!e) e = PIVSRC[key] = { rows: null, at: 0, busy: false, err: '' };
+  const stale = e.rows && Date.now() - e.at > 600000;
+  if ((!e.rows || stale) && !e.busy && Date.now() - e.at > 5000) {
+    e.busy = true; e.at = Date.now();
+    const sym = symbol;
+    fetchJ(`/api/bars?symbol=${encodeURIComponent(sym)}&kind=time&p=${base}`, 60000).then(j => {
+      e.busy = false; e.at = Date.now();
+      if (j.error || !j.bars || !j.bars.length) { e.err = j.error || 'no candles returned'; return; }
+      e.rows = j.bars; e.err = '';
+      if (sym === symbol) { refreshPivots(); bump(); legend(null); }
+    }).catch(() => { e.busy = false; e.err = 'no answer from the server'; });
+  }
+  return e;
 }
 // Each level is drawn by two line series (even / odd periods). The chart library joins every point of a
 // series to the next one, so each period's run is wrapped in two transparent points: one on the bar before
