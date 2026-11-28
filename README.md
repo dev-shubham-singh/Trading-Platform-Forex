@@ -266,3 +266,6 @@ A pending (limit / stop) order's lines can be dragged on the chart like a positi
 
 ## Fix: 1m / 2m / 1h / 1d charts not following the price
 The live update request for minute-multiple charts asked MT5 for too few bars (1m, 1h and 1d asked for 5, but the loop only accepted 10 or more), so the server answered with no bars and those candles only changed on a reload. It now always asks for at least 10. The server also repairs a stalled MT5 feed from the newest tick (missing bars rebuilt, newest close = latest price), before the update request is trimmed.
+
+## Pivot confluence: volume at pivots, FVG, stop ideas
+Indicators > **Pivot volume + FVG + stop idea** (needs a Pivot points indicator). Three parts, each with its own tick box: **FVG boxes** (unfilled 3-candle fair value gaps, closest to price; optional "only at pivots"), **Volume at pivots** (share of the recent volume traded within a zone around each pivot level, shown at the right edge: HIGH = price accepted there, LOW = price ran through), and **Stop ideas** (for the nearest pivot below and above price: the level plus a buffer, moved beyond a nearby FVG). The zone, buffer and gap size are fractions of ATR(14). Volume is the broker's tick volume.

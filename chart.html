@@ -477,6 +477,7 @@
     <button data-add="pivot">Pivot points</button>
     <button data-add="hl">Candle high/low sweeps</button>
     <button data-add="pdhl">Previous day high/low</button>
+    <button data-add="pconf" title="Pivot confluence: fair value gaps (FVG), how much volume traded at each pivot level, and optional stop-loss ideas. Needs a Pivot points indicator. Each part can be switched off.">Pivot volume + FVG + stop idea</button>
     <button data-add="sess" class="mt5only" title="Asia / London / New York session high and low as thin lines, with an optional soft shade. Gold chart only.">Sessions (high / low)</button>
     <button data-add="vwap">VWAP</button>
     <button data-add="atr">ATR</button>
@@ -774,6 +775,7 @@ const IND_DEFAULTS = {
   atr: { len: 14, src: 'real', smooth: 'rma', color: '#f06292' },
   vprof: { mode: 'session', day: 'broker', rows: 24, va: 70, width: 30, showVA: true, last: 'all',
            cUp: '#1592e6', cDn: '#fbc123', cPoc: '#ff5252' },
+  pconf: { fvgOn: true, volOn: true, slOn: false, atOnly: false, look: 300, fvgMax: 6, fvgMin: 0.3, band: 0.25, buf: 0.5, cUp: '#26a69a', cDn: '#ef5350' },
   foot: { step: 'auto', show: 'bidask', imb: 3, cBuy: '#26a69a', cSell: '#ef5350' },
   cvd: { show: 'cvd', reset: 'session', day: 'broker', color: '#ffb74d', cUp: '#26a69a', cDn: '#ef5350' },
   hswitch: { doji: 'ha', last: '5', minRun: 1, alpha: '0.12', border: 1, forming: true, labels: true, iv: '', on_custom: false, c_custom: '#ffffff',
@@ -2664,6 +2666,7 @@ function labelBase(ind) {
   if (ind.type === 'chop') return 'Sideways filter';
   if (ind.type === 'stretch') return 'Stretch';
   if (ind.type === 'sess') return 'Sessions';
+  if (ind.type === 'pconf') return 'Pivot confluence';
   if (ind.type === 'push') return `Push count (SMMA ${ind.smLen}${ind.sIv ? ' ' + ind.sIv : ''})`;
   return ind.type === 'bb' ? `BB ${ind.len} ${ind.mult}` : `${ind.type.toUpperCase()} ${ind.len}`;
 }
@@ -2703,7 +2706,7 @@ function makeSeries(ind) {
       lastValueVisible: false, priceFormat: { type: 'volume' } }));
     layoutPanes(); return;
   }
-  if (ind.type === 'chop' || ind.type === 'sess') return;
+  if (ind.type === 'chop' || ind.type === 'sess' || ind.type === 'pconf') return;
   if (ind.type === 'hl' || ind.type === 'hdoji' || ind.type === 'hswitch' || ind.type === 'htf' || ind.type === 'burke') { ind.hlN = 0; return; }       // lanes are created by fillHL as needed
   if (ind.type === 'pivot' || ind.type === 'pdhl') {
     ind.pnames = pivotNames(ind);
@@ -2738,7 +2741,7 @@ function makeSeries(ind) {
 const lineShown = ind => ind.visible !== false && !((ind.type === 'smma' || ind.type === 'push') && ind.line === false);   // SMMA: line can be hidden while its candle colours stay
 function fullData(ind) {
   if (ind.type === 'macd' || ind.type === 'vol' || ind.type === 'atr' || ind.type === 'cvd') return fillPane(ind);
-  if (ind.type === 'vprof' || ind.type === 'foot' || ind.type === 'sess') return;
+  if (ind.type === 'vprof' || ind.type === 'foot' || ind.type === 'sess' || ind.type === 'pconf') return;
   if (ind.type === 'vwap') { ind.vals = vwapCalc(ind); return runFill(ind, 0); }
   if (ind.type === 'bos' || ind.type === 'pivot' || ind.type === 'pdhl' || ind.type === 'hl' || ind.type === 'hdoji' || ind.type === 'hswitch' || ind.type === 'chop' || ind.type === 'htf' || ind.type === 'burke') return;
   ind.vals = calc(ind);
@@ -2752,7 +2755,7 @@ function fullData(ind) {
 function tailData(ind, first) {
   if (ind.tfLive && mtfLen(ind)) return fullData(ind);            // the forming higher candle moves every older bar of its period
   if (ind.type === 'macd' || ind.type === 'vol' || ind.type === 'atr' || ind.type === 'cvd') return fillPane(ind, first);
-  if (ind.type === 'vprof' || ind.type === 'foot' || ind.type === 'sess') return;
+  if (ind.type === 'vprof' || ind.type === 'foot' || ind.type === 'sess' || ind.type === 'pconf') return;
   if (ind.type === 'vwap') { ind.vals = vwapCalc(ind); return runFill(ind, first); }
   if (ind.type === 'bos' || ind.type === 'pivot' || ind.type === 'pdhl' || ind.type === 'hl' || ind.type === 'hdoji' || ind.type === 'hswitch' || ind.type === 'chop' || ind.type === 'htf' || ind.type === 'burke') return;
   ind.vals = calc(ind);
@@ -2912,6 +2915,20 @@ function renderPanel() {
       `<label title="How many days in a row before the first opposite day">after <input type="number" data-k="run" min="1" max="6" step="1" value="${ind.run}" style="width:44px"> days</label>` +
       `<label title="Only show signals that agree with the first red / green day"><input type="checkbox" data-k="biasOnly" ${ind.biasOnly ? 'checked' : ''}> Only with day bias</label>` +
       `<label>Buy <input type="color" data-k="cBuy" value="${ind.cBuy}"></label><label>Sell <input type="color" data-k="cSell" value="${ind.cSell}"></label>` +
+      `<button class="x" title="Remove">Remove</button>`;
+    else if (ind.type === 'pconf') row.innerHTML =
+      `<input type="checkbox" data-k="visible" ${ind.visible !== false ? 'checked' : ''} title="Show/hide">` +
+      `<b style="width:auto">Pivot confluence</b>` +
+      `<label title="Fair value gaps: a 3-candle imbalance (the 1st and 3rd candle do not overlap) that price has not filled yet. Drawn as a box. They often act as support / resistance and show where a stop is safer."><input type="checkbox" data-k="fvgOn" ${ind.fvgOn !== false ? 'checked' : ''}> FVG boxes</label>` +
+      `<label title="Show only the FVGs that sit on a pivot level"><input type="checkbox" data-k="atOnly" ${ind.atOnly ? 'checked' : ''}> only at pivots</label>` +
+      `<label title="Volume traded around each pivot level (right edge of the chart): HIGH = price accepted there (strong level, price tends to stall), LOW = price ran through it."><input type="checkbox" data-k="volOn" ${ind.volOn !== false ? 'checked' : ''}> Volume at pivots</label>` +
+      `<label title="A stop-loss IDEA for the nearest pivot below price (long) and above price (short): beyond the level by a buffer, and beyond a nearby unfilled FVG. A hint to think with, not advice."><input type="checkbox" data-k="slOn" ${ind.slOn ? 'checked' : ''}> Stop ideas</label>` +
+      `<label title="How many candles back to look">Look back <input type="number" data-k="look" min="30" max="3000" step="10" value="${ind.look}" style="width:60px"></label>` +
+      `<label title="Most FVG boxes shown (the ones closest to price)">Max FVG <input type="number" data-k="fvgMax" min="1" max="30" step="1" value="${ind.fvgMax}" style="width:46px"></label>` +
+      `<label title="Smallest FVG shown, as a part of the ATR(14): 0.3 ignores tiny gaps">Min size <input type="number" data-k="fvgMin" min="0" max="5" step="0.1" value="${ind.fvgMin}" style="width:50px"> ATR</label>` +
+      `<label title="What counts as 'at the pivot': within this part of the ATR(14) above or below the level">Pivot zone <input type="number" data-k="band" min="0.05" max="3" step="0.05" value="${ind.band}" style="width:52px"> ATR</label>` +
+      `<label title="Stop idea: how far beyond the pivot level, as a part of the ATR(14)">Stop buffer <input type="number" data-k="buf" min="0.05" max="5" step="0.05" value="${ind.buf}" style="width:52px"> ATR</label>` +
+      `<label>Up <input type="color" data-k="cUp" value="${ind.cUp}"></label><label>Down <input type="color" data-k="cDn" value="${ind.cDn}"></label>` +
       `<button class="x" title="Remove">Remove</button>`;
     else if (ind.type === 'sess') row.innerHTML =
       `<input type="checkbox" data-k="visible" ${ind.visible !== false ? 'checked' : ''} title="Show/hide">` +
@@ -3159,6 +3176,12 @@ function renderPanel() {
     row.querySelectorAll('[data-k]').forEach(el => {
       el.addEventListener(el.type === 'number' || el.type === 'color' ? 'input' : 'change', () => {
         const k = el.dataset.k;
+        if (ind.type === 'pconf') {
+          if (el.type === 'checkbox') ind[k] = el.checked;
+          else if (el.type === 'color') ind[k] = el.value;
+          else { const v = Number(el.value); if (!(v > 0 || (k === 'fvgMin' && v === 0))) return; ind[k] = k === 'look' || k === 'fvgMax' ? Math.floor(v) : v; }
+          bump(); saveInds(); legend(null); return;
+        }
         if (ind.type === 'sess') {
           if (el.type === 'checkbox') ind[k] = el.checked;
           else if (k === 'count') { const v = Math.floor(Number(el.value)); if (!(v >= 1)) return; ind.count = Math.min(30, v); }
@@ -3341,6 +3364,10 @@ function legend(idx) {
       ` <b class="eye dj${i.doji === 'off' ? ' off' : ''}" data-act="doji" data-i="${inds.indexOf(i)}" title="Doji dots on the MACD: click to switch between Heikin Ashi candles, normal candles and off">` +
       `doji dots: ${i.doji === 'candle' ? 'normal' : i.doji === 'off' ? 'off' : 'HA'}</b></div>`;
   });
+  inds.filter(i => i.type === 'pconf' && i.visible !== false).forEach(i => {
+    const c = pconfCalc(i);
+    html += `<div>${eye(i)}<span style="color:var(--text)">Pivot confluence</span> ` + (c.warn ? `<span style="color:var(--down)">${c.warn}</span>` : `${i.fvgOn !== false ? c.fvg.length + ' FVG' : ''}${i.volOn !== false && c.lv.length ? ' &middot; ' + c.lv.filter(l => l.tag).map(l => `${l.name} ${l.tag}`).join(' ') : ''}`) + '</div>';
+  });
   inds.filter(i => i.type === 'sess' && i.visible !== false).forEach(i => {
     html += `<div>${eye(i)}<span style="color:var(--text)">Sessions</span> ${sessWarn() ? `<span style="color:var(--down)">${sessWarn()}</span>` : [['a', 'Asia'], ['l', 'London'], ['n', 'New York']].filter(([p]) => i[p + 'On'] !== false).map(([p, nm]) => `<span style="color:${i[p + 'Col']}">${nm}</span>`).join(' ')}</div>`;
   });
@@ -3441,7 +3468,7 @@ function legend(idx) {
     const zinfo = i.zones === false ? 'zones off' : zn ? `<b>${zn} zone${zn > 1 ? 's' : ''}</b>` : `<span style="color:var(--muted)">no zone yet (needs HH${zf}; try bias 0 or zone from 1)</span>`;
     html += `<div>${eye(i)}<span style="color:${i.color}">${label(i)}</span> <span style="color:var(--text)">${fmt(r.smma[k])}</span> &nbsp;&middot;&nbsp; bias ${bt} &nbsp;&middot;&nbsp; ${st} &nbsp;&middot;&nbsp; ${zinfo}</div>`;
   });
-  inds.filter(i => !['bos', 'stretch', 'pivot', 'pdhl', 'vwap', 'atr', 'hl', 'macd', 'vol', 'hdoji', 'hswitch', 'chop', 'htf', 'burke', 'vprof', 'foot', 'cvd', 'push', 'sess'].includes(i.type) && i.visible !== false && i.vals).forEach(i => {
+  inds.filter(i => !['bos', 'stretch', 'pivot', 'pdhl', 'vwap', 'atr', 'hl', 'macd', 'vol', 'hdoji', 'hswitch', 'chop', 'htf', 'burke', 'vprof', 'foot', 'cvd', 'push', 'sess', 'pconf'].includes(i.type) && i.visible !== false && i.vals).forEach(i => {
     const v = i.vals.map(a => fmt(a[idx])).join(' / ');
     html += `<div>${eye(i)}<span style="color:${i.color}">${label(i)}</span> <span style="color:var(--text)">${v}</span></div>`;
   });
@@ -4422,6 +4449,7 @@ function render() {
       drawStretch();
       drawPushZones();
       drawSessions();
+      drawPconf();
       drawAlerts();
       drawPivots(pw);
       drawPanes(pw, ph);
@@ -4585,6 +4613,100 @@ function sessCalc(ind) {
     out.push(...wins);
   }
   SESSC = { key, val: out }; return out;
+}
+let PCONFC = {};
+function pconfCalc(ind) {
+  const n = raw.length;
+  if (!n) return { warn: '', fvg: [], lv: [], atr: 0 };
+  const pind = inds.find(i => i.type === 'pivot' && i.visible !== false && i.piv && i.piv.length && !i.pivWarn);
+  const last = raw[n - 1], key = [n, last[2], last[3], last[4], tf, pind ? pind.id + ':' + pind.piv.length + ':' + pind.piv[pind.piv.length - 1].start : 'none', ind.look, ind.fvgMin, ind.band, ind.buf, ind.fvgMax, ind.atOnly].join('|');
+  if (PCONFC[ind.id] && PCONFC[ind.id].key === key) return PCONFC[ind.id].val;
+  const look = Math.max(30, ind.look | 0), i0 = Math.max(2, n - look);
+  let a = 0; const L = 14;                                            // ATR(14), Wilder
+  for (let i = Math.max(1, n - look - 50); i < n; i++) {
+    const tr = Math.max(raw[i][2] - raw[i][3], Math.abs(raw[i][2] - raw[i - 1][4]), Math.abs(raw[i][3] - raw[i - 1][4]));
+    a = a ? (a * (L - 1) + tr) / L : tr;
+  }
+  const atr = a, band = atr * ind.band, lv = [];
+  if (pind) {                                                          // levels of the pivot period that holds the last candle
+    const t = last[5], pv = pind.piv.find(p => t >= p.start && t < p.end) || pind.piv[pind.piv.length - 1];
+    let tot = 0;
+    for (let k = i0; k < n; k++) tot += raw[k][6] || 1;
+    for (const [name, v] of pv.lv) {
+      let vol = 0;
+      for (let k = i0; k < n; k++) {
+        const h = raw[k][2], l = raw[k][3], ov = Math.min(h, v + band) - Math.max(l, v - band);
+        if (ov < 0 || (h === l && Math.abs(h - v) > band)) continue;
+        vol += (raw[k][6] || 1) * (h > l ? Math.min(1, ov / (h - l)) : 1);
+      }
+      lv.push({ name, v, vol, share: tot ? vol / tot * 100 : 0 });
+    }
+    const avg = lv.reduce((s, x) => s + x.vol, 0) / (lv.length || 1), mx = Math.max(1, ...lv.map(x => x.vol));
+    lv.forEach(x => { x.r = avg ? x.vol / avg : 0; x.w = x.vol / mx; x.tag = x.r >= 1.5 ? 'HIGH vol' : x.r <= 0.5 ? 'LOW vol' : ''; });
+  }
+  let fv = [];
+  for (let i = i0; i < n; i++) {                                       // fair value gaps, still unfilled (shrunk by later candles)
+    let z = null;
+    if (raw[i][3] > raw[i - 2][2]) z = { d: 1, lo: raw[i - 2][2], hi: raw[i][3] };
+    else if (raw[i][2] < raw[i - 2][3]) z = { d: -1, hi: raw[i - 2][3], lo: raw[i][2] };
+    if (!z || z.hi - z.lo < ind.fvgMin * atr) continue;
+    z.i = i - 1; z.i0 = i - 1;
+    for (let j = i + 1; j < n && z; j++) {
+      if (z.d > 0) { if (raw[j][3] <= z.lo) z = null; else if (raw[j][3] < z.hi) z.hi = raw[j][3]; }
+      else { if (raw[j][2] >= z.hi) z = null; else if (raw[j][2] > z.lo) z.lo = raw[j][2]; }
+    }
+    if (!z || z.hi - z.lo < ind.fvgMin * atr * 0.5) continue;
+    const at = lv.find(x => z.hi >= x.v - band && z.lo <= x.v + band); z.at = at ? at.name : '';
+    if (ind.atOnly && !z.at) continue;
+    fv.push(z);
+  }
+  const px = last[4];
+  fv.sort((p, q) => Math.abs((p.hi + p.lo) / 2 - px) - Math.abs((q.hi + q.lo) / 2 - px));
+  fv = fv.slice(0, Math.max(1, ind.fvgMax | 0));
+  const val = { warn: pind || ind.fvgOn !== false && !ind.volOn && !ind.slOn ? '' : 'add a Pivot points indicator for volume / stop ideas', fvg: fv, lv, atr, band, px };
+  if (!pind && (ind.volOn !== false || ind.slOn)) val.warn = 'add a Pivot points indicator for volume / stop ideas';
+  PCONFC[ind.id] = { key, val }; return val;
+}
+function drawPconf() {
+  const r = ts.getVisibleLogicalRange(); if (!r || !raw.length) return;
+  const pw = paneW();
+  inds.filter(i => i.type === 'pconf' && i.visible !== false).forEach(ind => {
+    const c = pconfCalc(ind), n = raw.length; if (!c.atr) return;
+    ctx.font = '10px sans-serif'; ctx.textBaseline = 'alphabetic';
+    if (ind.fvgOn !== false) for (const z of c.fvg) {
+      const x0 = l2x(z.i - 0.5), yt = series.priceToCoordinate(z.hi), yb = series.priceToCoordinate(z.lo);
+      if (x0 == null || yt == null || yb == null) continue;
+      const col = z.d > 0 ? ind.cUp : ind.cDn, xs = Math.max(0, x0), h = Math.max(2, yb - yt);
+      ctx.globalAlpha = 0.16; ctx.fillStyle = col; ctx.fillRect(xs, yt, pw - xs, h);
+      ctx.globalAlpha = 0.7; ctx.strokeStyle = col; ctx.lineWidth = 1; ctx.setLineDash([4, 3]); ctx.strokeRect(xs, yt, pw - xs, h); ctx.setLineDash([]);
+      ctx.globalAlpha = 0.95; ctx.fillStyle = col; ctx.fillText(`FVG ${z.d > 0 ? '\u2191' : '\u2193'}${z.at ? ' @' + z.at : ''}`, Math.max(xs, 4) + 3, yt + 10);
+      ctx.globalAlpha = 1;
+    }
+    if (ind.volOn !== false) for (const l of c.lv) {
+      const y = series.priceToCoordinate(l.v); if (y == null || y < 0 || y > paneH()) continue;
+      const w = 12 + 70 * l.w, col = l.r >= 1.5 ? '#ffb74d' : l.r <= 0.5 ? '#78909c' : '#90a4ae';
+      ctx.globalAlpha = 0.55; ctx.fillStyle = col; ctx.fillRect(pw - w - 4, y - 3, w, 6);
+      ctx.globalAlpha = 0.95; ctx.textAlign = 'right'; ctx.fillStyle = col;
+      ctx.fillText(`${l.name}  ${l.share.toFixed(0)}% vol${l.tag ? '  ' + l.tag : ''}`, pw - w - 8, y + 3); ctx.textAlign = 'left'; ctx.globalAlpha = 1;
+    }
+    if (ind.slOn && c.lv.length) {                                     // stop ideas: beyond the level + buffer, and beyond a nearby unfilled FVG
+      const buf = c.atr * ind.buf, below = c.lv.filter(l => l.v < c.px).sort((a, b) => b.v - a.v)[0], above = c.lv.filter(l => l.v > c.px).sort((a, b) => a.v - b.v)[0];
+      const idea = (l, d) => {
+        if (!l) return;
+        let sl = l.v - d * buf, why = `${(buf).toFixed(2)} beyond ${l.name}`;
+        for (const z of c.fvg) {                                       // an FVG right at the level: put the stop past its far edge
+          if (z.hi < l.v - c.band || z.lo > l.v + c.band) continue;
+          const e = d > 0 ? z.lo - c.atr * 0.1 : z.hi + c.atr * 0.1;
+          if (d > 0 ? e < sl : e > sl) { sl = e; why = `past the FVG at ${l.name}`; }
+        }
+        const y = series.priceToCoordinate(sl); if (y == null) return;
+        const col = d > 0 ? ind.cUp : ind.cDn, x0 = Math.max(0, pw - 260);
+        ctx.globalAlpha = 0.9; ctx.strokeStyle = col; ctx.lineWidth = 1.5; ctx.setLineDash([2, 3]); ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(pw, y); ctx.stroke(); ctx.setLineDash([]);
+        ctx.fillStyle = col; ctx.textAlign = 'right'; ctx.fillText(`${d > 0 ? 'long' : 'short'} stop idea ${fmt(sl)} (${why})`, pw - 4, y + (d > 0 ? 12 : -4)); ctx.textAlign = 'left'; ctx.globalAlpha = 1;
+      };
+      idea(below, 1); idea(above, -1);
+    }
+  });
 }
 function drawSessions() {
   const r = ts.getVisibleLogicalRange(); if (!r || !raw.length) return;
