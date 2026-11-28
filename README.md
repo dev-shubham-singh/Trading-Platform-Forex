@@ -274,3 +274,6 @@ Stop ideas can sit **behind the last stop hunts (liquidity sweeps)**: a sweep is
 
 ## Zone trades indicator
 Indicators > **Zone trades (R1-R2 / S1-S2 entry + stop)** (needs Pivot points). For each of the last N pivot periods it shades the BUY zone (S1 to S2) and the SELL zone (R1 to R2) and marks the trade the rules would have taken: the entry is the first break of structure (BOS) inside the zone (a close above the last swing high in a buy zone, below the last swing low in a sell zone), the stop sits behind the last N liquidity sweeps before the entry (dots mark those sweeps; with none it falls back to the outer zone edge plus buffer), and the trade is followed to the end of the period: it is marked stopped (x) or shows the best R reached. The legend counts entries, stop-outs and trades that ran 1R or more. This is a visual review of the idea on past data, not a promise of results.
+
+## Renko wicks
+On a Renko chart a **Wicks** tick box appears next to the brick size. With it on, a brick shows how far price went against it before the move was completed (the low of an up brick, the high of a down brick) and how far it pushed beyond the last brick of a run. Works for MT5 and the India chart; restart the server once after updating.

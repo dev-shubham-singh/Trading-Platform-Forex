@@ -233,6 +233,7 @@
   <input id="ivin" title="Custom interval: 20s, 7m, 2h, 1d, or ticks like 100t. Press Enter." placeholder="20s, 7m, 100t">
   <label id="boxwrap" style="display:none;color:var(--muted)"><span id="boxlbl">Brick</span>
     <input id="boxin" type="number" min="0" step="any" title="Price units. Press Enter."></label>
+  <label id="rwickwrap" style="display:none;color:var(--muted)" title="Renko bricks with wicks: the low of an up brick shows how far price dipped against it before it formed, and the top of the last brick of a run shows how far price pushed beyond it (mirrored for down bricks)."><input type="checkbox" id="rwick"> Wicks</label>
   <div class="sep"></div>
   <button class="tool" id="indbtn">&#402;x Indicators</button>
   <button class="tool" id="albtn" title="Telegram alerts: price levels, push-count signals and scan results are sent to your Telegram bot with a screenshot">&#128276; Alerts</button>
@@ -3603,9 +3604,10 @@ setInterval(() => {
 }, 100);
 
 /* ---------------- data loading ---------------- */
+let rWick = store.get('gc_rwick', false);
 function query(since) {
   const p = kind === 'time' || kind === 'tick' ? ivN : box;
-  return `/api/bars?symbol=${encodeURIComponent(symbol)}&kind=${kind}&p=${p}` + (since != null ? `&since=${since}` : isSecs() && secHours > 0 ? `&hours=${secHours}` : '');
+  return `/api/bars?symbol=${encodeURIComponent(symbol)}&kind=${kind}&p=${p}${kind === 'renko' && rWick ? '&wick=1' : ''}` + (since != null ? `&since=${since}` : isSecs() && secHours > 0 ? `&hours=${secHours}` : '');
 }
 /* Second charts: how many hours of candles to load (0 = as many as possible). Remembered PER timeframe, so two windows can differ:
    1s keeps 2 hours and 15s keeps 8 hours unless you choose otherwise. */
@@ -3628,6 +3630,8 @@ function syncControls() {
   const rk = ctype === 'renko' || ctype === 'kagi';
   $('tfs').style.display = $('ivin').style.display = rk ? 'none' : '';
   $('boxwrap').style.display = rk ? '' : 'none';
+  $('rwickwrap').style.display = ctype === 'renko' ? '' : 'none';
+  $('rwick').checked = rWick;
   $('boxlbl').textContent = ctype === 'renko' ? 'Brick' : 'Reversal';
   $('boxin').value = box;
   chart.applyOptions({ timeScale: { secondsVisible: kind !== 'time' || tfSec < 60 } });
@@ -5632,6 +5636,7 @@ $('ivin').addEventListener('keydown', e => {
   $('ivin').value = ''; saveView(); load();
 });
 $('ivin').addEventListener('input', () => $('ivin').classList.remove('bad'));
+$('rwick').onchange = () => { rWick = $('rwick').checked; store.set('gc_rwick', rWick); load(); };
 $('boxin').addEventListener('keydown', e => {
   if (e.key !== 'Enter') return;
   const v = Number($('boxin').value);
