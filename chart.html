@@ -477,6 +477,7 @@
     <button data-add="pivot">Pivot points</button>
     <button data-add="hl">Candle high/low sweeps</button>
     <button data-add="pdhl">Previous day high/low</button>
+    <button data-add="ztrade" title="Pivot zone trades: for every R1-R2 and S1-S2 zone, shows where the break of structure (BOS) entry was and where the stop loss sat (behind the last stop hunts), and how the trade went. Needs a Pivot points indicator.">Zone trades (R1-R2 / S1-S2 entry + stop)</button>
     <button data-add="pconf" title="Pivot confluence: fair value gaps (FVG), how much volume traded at each pivot level, and optional stop-loss ideas. Needs a Pivot points indicator. Each part can be switched off.">Pivot volume + FVG + stop idea</button>
     <button data-add="sess" class="mt5only" title="Asia / London / New York session high and low as thin lines, with an optional soft shade. Gold chart only.">Sessions (high / low)</button>
     <button data-add="vwap">VWAP</button>
@@ -775,6 +776,7 @@ const IND_DEFAULTS = {
   atr: { len: 14, src: 'real', smooth: 'rma', color: '#f06292' },
   vprof: { mode: 'session', day: 'broker', rows: 24, va: 70, width: 30, showVA: true, last: 'all',
            cUp: '#1592e6', cDn: '#fbc123', cPoc: '#ff5252' },
+  ztrade: { hist: 5, swK: 3, swN: 2, buf: 0.1, shade: true, labels: true, rr: true, maxPer: 1, cBuy: '#26a69a', cSell: '#ef5350' },
   pconf: { fvgOn: true, volOn: true, slOn: false, slMode: 'sweep', swN: 2, swK: 3, swBuf: 0.1, atOnly: false, look: 300, fvgMax: 6, fvgMin: 0.3, band: 0.25, buf: 0.5, cUp: '#26a69a', cDn: '#ef5350' },
   foot: { step: 'auto', show: 'bidask', imb: 3, cBuy: '#26a69a', cSell: '#ef5350' },
   cvd: { show: 'cvd', reset: 'session', day: 'broker', color: '#ffb74d', cUp: '#26a69a', cDn: '#ef5350' },
@@ -2667,6 +2669,7 @@ function labelBase(ind) {
   if (ind.type === 'stretch') return 'Stretch';
   if (ind.type === 'sess') return 'Sessions';
   if (ind.type === 'pconf') return 'Pivot confluence';
+  if (ind.type === 'ztrade') return 'Zone trades';
   if (ind.type === 'push') return `Push count (SMMA ${ind.smLen}${ind.sIv ? ' ' + ind.sIv : ''})`;
   return ind.type === 'bb' ? `BB ${ind.len} ${ind.mult}` : `${ind.type.toUpperCase()} ${ind.len}`;
 }
@@ -2706,7 +2709,7 @@ function makeSeries(ind) {
       lastValueVisible: false, priceFormat: { type: 'volume' } }));
     layoutPanes(); return;
   }
-  if (ind.type === 'chop' || ind.type === 'sess' || ind.type === 'pconf') return;
+  if (ind.type === 'chop' || ind.type === 'sess' || ind.type === 'pconf' || ind.type === 'ztrade') return;
   if (ind.type === 'hl' || ind.type === 'hdoji' || ind.type === 'hswitch' || ind.type === 'htf' || ind.type === 'burke') { ind.hlN = 0; return; }       // lanes are created by fillHL as needed
   if (ind.type === 'pivot' || ind.type === 'pdhl') {
     ind.pnames = pivotNames(ind);
@@ -2741,7 +2744,7 @@ function makeSeries(ind) {
 const lineShown = ind => ind.visible !== false && !((ind.type === 'smma' || ind.type === 'push') && ind.line === false);   // SMMA: line can be hidden while its candle colours stay
 function fullData(ind) {
   if (ind.type === 'macd' || ind.type === 'vol' || ind.type === 'atr' || ind.type === 'cvd') return fillPane(ind);
-  if (ind.type === 'vprof' || ind.type === 'foot' || ind.type === 'sess' || ind.type === 'pconf') return;
+  if (ind.type === 'vprof' || ind.type === 'foot' || ind.type === 'sess' || ind.type === 'pconf' || ind.type === 'ztrade') return;
   if (ind.type === 'vwap') { ind.vals = vwapCalc(ind); return runFill(ind, 0); }
   if (ind.type === 'bos' || ind.type === 'pivot' || ind.type === 'pdhl' || ind.type === 'hl' || ind.type === 'hdoji' || ind.type === 'hswitch' || ind.type === 'chop' || ind.type === 'htf' || ind.type === 'burke') return;
   ind.vals = calc(ind);
@@ -2755,7 +2758,7 @@ function fullData(ind) {
 function tailData(ind, first) {
   if (ind.tfLive && mtfLen(ind)) return fullData(ind);            // the forming higher candle moves every older bar of its period
   if (ind.type === 'macd' || ind.type === 'vol' || ind.type === 'atr' || ind.type === 'cvd') return fillPane(ind, first);
-  if (ind.type === 'vprof' || ind.type === 'foot' || ind.type === 'sess' || ind.type === 'pconf') return;
+  if (ind.type === 'vprof' || ind.type === 'foot' || ind.type === 'sess' || ind.type === 'pconf' || ind.type === 'ztrade') return;
   if (ind.type === 'vwap') { ind.vals = vwapCalc(ind); return runFill(ind, first); }
   if (ind.type === 'bos' || ind.type === 'pivot' || ind.type === 'pdhl' || ind.type === 'hl' || ind.type === 'hdoji' || ind.type === 'hswitch' || ind.type === 'chop' || ind.type === 'htf' || ind.type === 'burke') return;
   ind.vals = calc(ind);
@@ -2914,6 +2917,18 @@ function renderPanel() {
       `<label title="Mark the first red day after green days (sell day) and the first green day after red days (buy day). Signals that agree get a star."><input type="checkbox" data-k="days" ${ind.days ? 'checked' : ''}> First red / green day</label>` +
       `<label title="How many days in a row before the first opposite day">after <input type="number" data-k="run" min="1" max="6" step="1" value="${ind.run}" style="width:44px"> days</label>` +
       `<label title="Only show signals that agree with the first red / green day"><input type="checkbox" data-k="biasOnly" ${ind.biasOnly ? 'checked' : ''}> Only with day bias</label>` +
+      `<label>Buy <input type="color" data-k="cBuy" value="${ind.cBuy}"></label><label>Sell <input type="color" data-k="cSell" value="${ind.cSell}"></label>` +
+      `<button class="x" title="Remove">Remove</button>`;
+    else if (ind.type === 'ztrade') row.innerHTML =
+      `<input type="checkbox" data-k="visible" ${ind.visible !== false ? 'checked' : ''} title="Show/hide">` +
+      `<b style="width:auto">Zone trades</b>` +
+      `<label title="How many pivot periods back to show (1 = only the current one)">Periods <input type="number" data-k="hist" min="1" max="60" step="1" value="${ind.hist}" style="width:46px"></label>` +
+      `<label title="Shade the S1-S2 (buy) and R1-R2 (sell) zones"><input type="checkbox" data-k="shade" ${ind.shade !== false ? 'checked' : ''}> Zones</label>` +
+      `<label title="Write entry, stop and the result next to each trade"><input type="checkbox" data-k="labels" ${ind.labels !== false ? 'checked' : ''}> Text</label>` +
+      `<label title="Swing size: candles on each side that make a swing high / low. The break of structure (BOS) is a close beyond the last swing. 5 to 8 on a 1 second chart.">Swing size <input type="number" data-k="swK" min="1" max="30" step="1" value="${ind.swK}" style="width:46px"></label>` +
+      `<label title="The stop goes behind this many of the latest stop hunts (liquidity sweeps) before the entry">Sweeps <input type="number" data-k="swN" min="1" max="6" step="1" value="${ind.swN}" style="width:42px"></label>` +
+      `<label title="Room beyond the sweep, as a part of the ATR(14)">Buffer <input type="number" data-k="buf" min="0" max="3" step="0.05" value="${ind.buf}" style="width:52px"> ATR</label>` +
+      `<label title="Entries per zone and period: 1 = only the first break of structure">Max trades per zone <input type="number" data-k="maxPer" min="1" max="10" step="1" value="${ind.maxPer}" style="width:42px"></label>` +
       `<label>Buy <input type="color" data-k="cBuy" value="${ind.cBuy}"></label><label>Sell <input type="color" data-k="cSell" value="${ind.cSell}"></label>` +
       `<button class="x" title="Remove">Remove</button>`;
     else if (ind.type === 'pconf') row.innerHTML =
@@ -3180,6 +3195,12 @@ function renderPanel() {
     row.querySelectorAll('[data-k]').forEach(el => {
       el.addEventListener(el.type === 'number' || el.type === 'color' ? 'input' : 'change', () => {
         const k = el.dataset.k;
+        if (ind.type === 'ztrade') {
+          if (el.type === 'checkbox') ind[k] = el.checked;
+          else if (el.type === 'color') ind[k] = el.value;
+          else { const v = Number(el.value); if (!(v > 0 || (k === 'buf' && v === 0))) return; ind[k] = k === 'buf' ? v : Math.floor(v); }
+          bump(); saveInds(); legend(null); return;
+        }
         if (ind.type === 'pconf') {
           if (el.type === 'checkbox') ind[k] = el.checked;
           else if (el.type === 'color' || k === 'slMode') ind[k] = el.value;
@@ -3368,6 +3389,10 @@ function legend(idx) {
       ` <b class="eye dj${i.doji === 'off' ? ' off' : ''}" data-act="doji" data-i="${inds.indexOf(i)}" title="Doji dots on the MACD: click to switch between Heikin Ashi candles, normal candles and off">` +
       `doji dots: ${i.doji === 'candle' ? 'normal' : i.doji === 'off' ? 'off' : 'HA'}</b></div>`;
   });
+  inds.filter(i => i.type === 'ztrade' && i.visible !== false).forEach(i => {
+    const z = ztradeCalc(i), w = z.trades.filter(t => t.rMax >= 1 && !t.hitSL).length;
+    html += `<div>${eye(i)}<span style="color:var(--text)">Zone trades</span> ` + (z.warn ? `<span style="color:var(--down)">${z.warn}</span>` : `${z.trades.length} entries in the last ${i.hist} periods, ${z.trades.filter(t => t.hitSL).length} stopped out, ${w} ran 1R or more`) + '</div>';
+  });
   inds.filter(i => i.type === 'pconf' && i.visible !== false).forEach(i => {
     const c = pconfCalc(i);
     html += `<div>${eye(i)}<span style="color:var(--text)">Pivot confluence</span> ` + (c.warn ? `<span style="color:var(--down)">${c.warn}</span>` : `${i.fvgOn !== false ? c.fvg.length + ' FVG' : ''}${i.volOn !== false && c.lv.length ? ' &middot; ' + c.lv.filter(l => l.tag).map(l => `${l.name} ${l.tag}`).join(' ') : ''}`) + '</div>';
@@ -3472,7 +3497,7 @@ function legend(idx) {
     const zinfo = i.zones === false ? 'zones off' : zn ? `<b>${zn} zone${zn > 1 ? 's' : ''}</b>` : `<span style="color:var(--muted)">no zone yet (needs HH${zf}; try bias 0 or zone from 1)</span>`;
     html += `<div>${eye(i)}<span style="color:${i.color}">${label(i)}</span> <span style="color:var(--text)">${fmt(r.smma[k])}</span> &nbsp;&middot;&nbsp; bias ${bt} &nbsp;&middot;&nbsp; ${st} &nbsp;&middot;&nbsp; ${zinfo}</div>`;
   });
-  inds.filter(i => !['bos', 'stretch', 'pivot', 'pdhl', 'vwap', 'atr', 'hl', 'macd', 'vol', 'hdoji', 'hswitch', 'chop', 'htf', 'burke', 'vprof', 'foot', 'cvd', 'push', 'sess', 'pconf'].includes(i.type) && i.visible !== false && i.vals).forEach(i => {
+  inds.filter(i => !['bos', 'stretch', 'pivot', 'pdhl', 'vwap', 'atr', 'hl', 'macd', 'vol', 'hdoji', 'hswitch', 'chop', 'htf', 'burke', 'vprof', 'foot', 'cvd', 'push', 'sess', 'pconf', 'ztrade'].includes(i.type) && i.visible !== false && i.vals).forEach(i => {
     const v = i.vals.map(a => fmt(a[idx])).join(' / ');
     html += `<div>${eye(i)}<span style="color:${i.color}">${label(i)}</span> <span style="color:var(--text)">${v}</span></div>`;
   });
@@ -4454,6 +4479,7 @@ function render() {
       drawPushZones();
       drawSessions();
       drawPconf();
+      drawZtrade(pw);
       drawAlerts();
       drawPivots(pw);
       drawPanes(pw, ph);
@@ -4617,6 +4643,104 @@ function sessCalc(ind) {
     out.push(...wins);
   }
   SESSC = { key, val: out }; return out;
+}
+let ZTC = {};
+/* Zone trades: in each pivot period, a BUY zone (S1 to S2) and a SELL zone (R1 to R2). The entry is the first break of structure (BOS)
+   inside the zone: a close above the last swing high (buy) / below the last swing low (sell) while the close is inside the zone.
+   The stop goes behind the last N liquidity sweeps before the entry. After the entry the trade is followed to the end of the period. */
+function ztradeCalc(ind) {
+  const n = raw.length, pind = inds.find(i => i.type === 'pivot' && i.visible !== false && i.piv && i.piv.length && !i.pivWarn);
+  if (!n) return { warn: '', trades: [], zones: [] };
+  if (!pind) return { warn: 'add a Pivot points indicator first', trades: [], zones: [] };
+  const last = raw[n - 1], key = [n, last[2], last[3], last[4], tf, pind.id + ':' + pind.piv.length + ':' + pind.piv[pind.piv.length - 1].start, ind.hist, ind.swK, ind.swN, ind.buf, ind.maxPer].join('|');
+  if (ZTC[ind.id] && ZTC[ind.id].key === key) return ZTC[ind.id].val;
+  const K = Math.max(1, ind.swK | 0), N = Math.max(1, ind.swN | 0), per = pind.piv.slice(-Math.max(1, ind.hist | 0));
+  const t0 = per[0].start, kStart = (() => { let lo = 0, hi = n; while (lo < hi) { const m = (lo + hi) >> 1; if (raw[m][5] < t0) lo = m + 1; else hi = m; } return lo; })();
+  const from = Math.max(K + 2, kStart - 400), atr = new Float64Array(n);
+  for (let i = 1, a = 0; i < n; i++) { const tr = Math.max(raw[i][2] - raw[i][3], Math.abs(raw[i][2] - raw[i - 1][4]), Math.abs(raw[i][3] - raw[i - 1][4])); a = a ? (a * 13 + tr) / 14 : tr; atr[i] = a; }
+  const zones = [], trades = [];
+  for (const p of per) {
+    const m = Object.fromEntries(p.lv), mk = (a, b, side) => (isFinite(m[a]) && isFinite(m[b])) ? zones.push({ side, p, lo: Math.min(m[a], m[b]), hi: Math.max(m[a], m[b]), nm: a + '-' + b }) : 0;
+    mk('S1', 'S2', 1); mk('R1', 'R2', -1);
+  }
+  const zOf = new Map(); zones.forEach(z => { (zOf.get(z.p) || zOf.set(z.p, []).get(z.p)).push(z); });
+  let lastH = null, lastL = null, hCount = new Map();
+  const sweeps = [];                                                  // confirmed stop hunts so far: { i, lo?: price, hi?: price }
+  const isSwL = j => { for (let m = 1; m <= K; m++) if (raw[j - m][3] < raw[j][3] || raw[j + m][3] <= raw[j][3]) return false; return true; };
+  const isSwH = j => { for (let m = 1; m <= K; m++) if (raw[j - m][2] > raw[j][2] || raw[j + m][2] >= raw[j][2]) return false; return true; };
+  const openL = [], openH = [];                                      // swing lows / highs not yet swept
+  let pi = 0;
+  for (let k = from; k < n; k++) {
+    const j = k - K;                                                  // swing at j is confirmed now
+    if (j > K) {
+      if (isSwL(j)) { openL.push({ j, p: raw[j][3] }); lastL = { j, p: raw[j][3] }; }
+      if (isSwH(j)) { openH.push({ j, p: raw[j][2] }); lastH = { j, p: raw[j][2] }; }
+    }
+    const c = raw[k][4], t = raw[k][5];
+    for (let q = openL.length - 1; q >= 0; q--) if (raw[k][3] < openL[q].p) { if (c > openL[q].p) sweeps.push({ i: k, lo: raw[k][3] }); openL.splice(q, 1); }
+    for (let q = openH.length - 1; q >= 0; q--) if (raw[k][2] > openH[q].p) { if (c < openH[q].p) sweeps.push({ i: k, hi: raw[k][2] }); openH.splice(q, 1); }
+    while (pi < per.length - 1 && t >= per[pi].end) pi++;
+    const p = per[pi]; if (!p || t < p.start || t >= p.end) continue;
+    for (const z of zOf.get(p) || []) {
+      if (c < z.lo || c > z.hi) continue;
+      const key2 = z.nm + p.start; if ((hCount.get(key2) || 0) >= ind.maxPer) continue;
+      const bos = z.side > 0 ? lastH && c > lastH.p && raw[k - 1][4] <= lastH.p : lastL && c < lastL.p && raw[k - 1][4] >= lastL.p;
+      if (!bos) continue;
+      const buf = atr[k] * ind.buf, used = [];
+      for (let q = sweeps.length - 1; q >= 0 && used.length < N; q--) { const sw = sweeps[q]; if (z.side > 0 ? sw.lo != null && sw.lo < c : sw.hi != null && sw.hi > c) used.push(sw); }
+      let sl, fb = false;
+      if (used.length) sl = z.side > 0 ? Math.min(...used.map(u => u.lo)) - buf : Math.max(...used.map(u => u.hi)) + buf;
+      else { sl = z.side > 0 ? z.lo - buf : z.hi + buf; fb = true; }          // no stop hunt found: the outer edge of the zone
+      const risk = Math.abs(c - sl); if (!(risk > 0)) continue;
+      let hitSL = false, exitK = null, rMax = 0, rEnd = 0;
+      for (let u = k + 1; u < n && raw[u][5] < p.end; u++) {
+        if (z.side > 0 ? raw[u][3] <= sl : raw[u][2] >= sl) { hitSL = true; exitK = u; break; }
+        rMax = Math.max(rMax, z.side > 0 ? (raw[u][2] - c) / risk : (c - raw[u][3]) / risk); exitK = u;
+      }
+      if (exitK == null) exitK = k;
+      trades.push({ k, side: z.side, z: z.nm, entry: c, sl, risk, used, fb, hitSL, exitK, rMax, live: !hitSL && exitK === n - 1 && n - 1 < Infinity && last[5] < p.end });
+      hCount.set(key2, (hCount.get(key2) || 0) + 1);
+    }
+  }
+  const val = { warn: '', trades, zones, per }; ZTC[ind.id] = { key, val }; return val;
+}
+function drawZtrade(pw) {
+  const r = ts.getVisibleLogicalRange(); if (!r || !raw.length) return;
+  inds.filter(i => i.type === 'ztrade' && i.visible !== false).forEach(ind => {
+    const zt = ztradeCalc(ind); if (zt.warn) return;
+    ctx.font = '10px sans-serif'; ctx.textBaseline = 'alphabetic';
+    if (ind.shade !== false) for (const z of zt.zones) {
+      const xa = l2x(t2l(z.p.start) - 0.5), xb = l2x(t2l(z.p.end) - 0.5), yt = series.priceToCoordinate(z.hi), yb = series.priceToCoordinate(z.lo);
+      if (xa == null || xb == null || yt == null || yb == null) continue;
+      const x0 = Math.max(0, xa), x1 = Math.min(pw, xb); if (x1 - x0 < 2) continue;
+      const col = z.side > 0 ? ind.cBuy : ind.cSell;
+      ctx.globalAlpha = 0.07; ctx.fillStyle = col; ctx.fillRect(x0, yt, x1 - x0, Math.max(1, yb - yt));
+      ctx.globalAlpha = 0.45; ctx.strokeStyle = col; ctx.lineWidth = 1; ctx.setLineDash([3, 4]); ctx.strokeRect(x0, yt, x1 - x0, Math.max(1, yb - yt)); ctx.setLineDash([]);
+      if (x1 - x0 > 70) { ctx.globalAlpha = 0.8; ctx.fillStyle = col; ctx.fillText(`${z.side > 0 ? 'BUY' : 'SELL'} zone ${z.nm}`, x0 + 4, yt + 10); }
+      ctx.globalAlpha = 1;
+    }
+    for (const t of zt.trades) {
+      if (t.exitK < r.from || t.k > r.to) continue;
+      const col = t.side > 0 ? ind.cBuy : ind.cSell, x = l2x(t.k), xe = l2x(t.exitK + 0.5), ye = series.priceToCoordinate(t.entry), ys = series.priceToCoordinate(t.sl);
+      if (x == null || xe == null || ye == null || ys == null) continue;
+      const xr = Math.max(xe, x + 30);
+      ctx.globalAlpha = 0.9; ctx.lineWidth = 1.5; ctx.strokeStyle = col; ctx.beginPath(); ctx.moveTo(x, ye); ctx.lineTo(xr, ye); ctx.stroke();                         // entry
+      ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.moveTo(x, ys); ctx.lineTo(xr, ys); ctx.stroke(); ctx.setLineDash([]);                                            // stop
+      ctx.globalAlpha = 0.18; ctx.fillStyle = '#ef5350'; ctx.fillRect(x, Math.min(ye, ys), xr - x, Math.abs(ys - ye));                                              // risk box
+      ctx.globalAlpha = 1; ctx.fillStyle = col; ctx.beginPath();
+      const d = t.side > 0 ? -1 : 1; ctx.moveTo(x, ye); ctx.lineTo(x - 5, ye - d * 10); ctx.lineTo(x + 5, ye - d * 10); ctx.closePath(); ctx.fill();               // entry arrow
+      for (const u of t.used) { const px = l2x(u.i), py = series.priceToCoordinate(u.lo != null ? u.lo : u.hi); if (px == null || py == null) continue; ctx.beginPath(); ctx.arc(px, py, 3, 0, 6.3); ctx.fill(); }   // the stop hunts the stop sits behind
+      if (t.hitSL) { ctx.fillStyle = '#ef5350'; ctx.font = 'bold 11px sans-serif'; ctx.fillText('\u2715', xe - 4, ys + (t.side > 0 ? 12 : -4)); ctx.font = '10px sans-serif'; }
+      if (ind.labels !== false) {
+        ctx.fillStyle = col; ctx.globalAlpha = 0.95;
+        const res = t.hitSL ? 'stopped' : t.live ? 'running' : 'ended';
+        ctx.fillText(`${t.side > 0 ? 'BUY' : 'SELL'} ${t.z} ${fmt(t.entry)}`, x + 8, ye + (t.side > 0 ? 14 : -8));
+        ctx.fillText(`SL ${fmt(t.sl)}${t.fb ? ' (zone edge, no sweep)' : ''}  risk ${t.risk.toFixed(2)}`, x + 8, ys + (t.side > 0 ? 12 : -4));
+        if (ind.rr !== false) ctx.fillText(`${res}, best +${t.rMax.toFixed(1)}R`, x + 8, ye + (t.side > 0 ? 26 : -20));
+        ctx.globalAlpha = 1;
+      }
+    }
+  });
 }
 let PCONFC = {};
 function pconfCalc(ind) {
