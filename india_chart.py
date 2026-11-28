@@ -1269,7 +1269,7 @@ def make_handler():
                             else:
                                 hi = mid
                         rows = rows[lo:]
-                    return self.js({"symbol": sym, "kind": kind, "p": p, "bars": rows, "status": status(sym), **extra})
+                    return self.js({"symbol": sym, "kind": kind, "p": p, "bars": rows, "status": status(sym), "wick": q.get("wick") == "1", **extra})
                 self.send_error(404)
             except Exception as e:
                 self.js({"error": str(e)}, 500)

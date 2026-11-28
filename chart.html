@@ -3604,7 +3604,7 @@ setInterval(() => {
 }, 100);
 
 /* ---------------- data loading ---------------- */
-let rWick = store.get('gc_rwick', false);
+let rWick = store.get('gc_rwick', true);
 function query(since) {
   const p = kind === 'time' || kind === 'tick' ? ivN : box;
   return `/api/bars?symbol=${encodeURIComponent(symbol)}&kind=${kind}&p=${p}${kind === 'renko' && rWick ? '&wick=1' : ''}` + (since != null ? `&since=${since}` : isSecs() && secHours > 0 ? `&hours=${secHours}` : '');
@@ -3662,6 +3662,7 @@ async function load() {
     if (RP.on) { RP.full = j.bars; raw = RP.full.slice(0, replayCount(RP.full, RP.t)); }
     else raw = j.bars;
     ha = []; tickCnt = j.cnt || 0; buildFrom(0);
+    if (kind === 'renko' && rWick && j.wick !== true) tbNote('Renko wicks need the new server: close the black server window, start it again, then reload this page.', 'pl-dn');
     showBars(null);
     inds.forEach(fullData);
     refreshBos(); lastClosedCount = ha.length - 1;

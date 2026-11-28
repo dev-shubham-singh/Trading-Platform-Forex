@@ -1488,7 +1488,7 @@ def make_handler(default_sym):
                             else:
                                 hi = mid
                         rows = rows[lo:]
-                    return self.js({"symbol": sym, "kind": kind, "p": p, "bars": rows, "status": status(sym), **extra})
+                    return self.js({"symbol": sym, "kind": kind, "p": p, "bars": rows, "status": status(sym), "wick": q.get("wick") == "1", **extra})
                 if url.path == "/api/history":
                     return self.js(history(int(q.get("days", "90"))))
                 if url.path == "/api/account":
