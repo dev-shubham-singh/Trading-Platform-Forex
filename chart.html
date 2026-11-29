@@ -479,6 +479,7 @@
     <button data-add="pivot">Pivot points</button>
     <button data-add="hl">Candle high/low sweeps</button>
     <button data-add="pdhl">Previous day high/low</button>
+    <button data-add="rko" title="Renko overlay: Renko bricks with wicks drawn over your candles, each brick spanning the candles it took to form. Brick size by ATR, by hand, or by how many candles a brick should cover. Adds the auto pivots too.">Renko overlay (bricks + wicks on candles)</button>
     <button data-add="apiv" title="Auto pivots: ordinary fixed-period pivots whose period is set for you from the chart timeframe: N candles long (900 by default). 1 second chart = 15 minute pivots, 1 minute chart = 15 hour pivots. The levels stay put for the whole period.">Auto pivots (period = N candles, static)</button>
     <button data-add="cpiv" title="Candle pivots: pivot levels R1-R8 / S1-S8 worked out from the last N candles of whatever timeframe you are on (900 by default), not from a fixed time period. Change the timeframe and the levels follow.">Candle pivots (last N candles)</button>
     <button data-add="ztrade" title="Pivot zone trades: for every R1-R2 and S1-S2 zone, shows where the break of structure (BOS) entry was and where the stop loss sat (behind the last stop hunts), and how the trade went. Needs a Pivot points indicator.">Zone trades (R1-R2 / S1-S2 entry + stop)</button>
@@ -781,6 +782,7 @@ const IND_DEFAULTS = {
   vprof: { mode: 'session', day: 'broker', rows: 24, va: 70, width: 30, showVA: true, last: 'all',
            cUp: '#1592e6', cDn: '#fbc123', cPoc: '#ff5252' },
   ztrade: { hist: 5, swK: 3, swN: 2, buf: 0.1, shade: true, labels: true, rr: true, maxPer: 1, cBuy: '#26a69a', cSell: '#ef5350' },
+  rko: { mode: 'atr', box: 0, atrLen: 14, atrMult: 1, atrIv: 'chart', cpb: 4, wicks: true, wm: 50, alpha: 0.28, cUp: '#26a69a', cDn: '#ef5350' },
   cpiv: { n: 900, ptype: 'traditional', nlev: 7, labels: true, prices: true, width: 1, cP: '#f7c948', cR: '#ef5350', cS: '#26a69a' },
   pconf: { fvgOn: true, volOn: true, slOn: false, slMode: 'sweep', swN: 2, swK: 3, swBuf: 0.1, atOnly: false, look: 300, fvgMax: 6, fvgMin: 0.3, band: 0.25, buf: 0.5, cUp: '#26a69a', cDn: '#ef5350' },
   foot: { step: 'auto', show: 'bidask', imb: 3, cBuy: '#26a69a', cSell: '#ef5350' },
@@ -2709,6 +2711,7 @@ function labelBase(ind) {
   if (ind.type === 'pconf') return 'Pivot confluence';
   if (ind.type === 'ztrade') return 'Zone trades';
   if (ind.type === 'cpiv') return 'Candle pivots';
+  if (ind.type === 'rko') return 'Renko overlay';
   if (ind.type === 'push') return `Push count (SMMA ${ind.smLen}${ind.sIv ? ' ' + ind.sIv : ''})`;
   return ind.type === 'bb' ? `BB ${ind.len} ${ind.mult}` : `${ind.type.toUpperCase()} ${ind.len}`;
 }
@@ -2748,7 +2751,7 @@ function makeSeries(ind) {
       lastValueVisible: false, priceFormat: { type: 'volume' } }));
     layoutPanes(); return;
   }
-  if (ind.type === 'chop' || ind.type === 'sess' || ind.type === 'pconf' || ind.type === 'ztrade' || ind.type === 'cpiv') return;
+  if (ind.type === 'chop' || ind.type === 'sess' || ind.type === 'pconf' || ind.type === 'ztrade' || ind.type === 'cpiv' || ind.type === 'rko') return;
   if (ind.type === 'hl' || ind.type === 'hdoji' || ind.type === 'hswitch' || ind.type === 'htf' || ind.type === 'burke') { ind.hlN = 0; return; }       // lanes are created by fillHL as needed
   if (ind.type === 'pivot' || ind.type === 'pdhl') {
     ind.pnames = pivotNames(ind);
@@ -2783,7 +2786,7 @@ function makeSeries(ind) {
 const lineShown = ind => ind.visible !== false && !((ind.type === 'smma' || ind.type === 'push') && ind.line === false);   // SMMA: line can be hidden while its candle colours stay
 function fullData(ind) {
   if (ind.type === 'macd' || ind.type === 'vol' || ind.type === 'atr' || ind.type === 'cvd') return fillPane(ind);
-  if (ind.type === 'vprof' || ind.type === 'foot' || ind.type === 'sess' || ind.type === 'pconf' || ind.type === 'ztrade' || ind.type === 'cpiv') return;
+  if (ind.type === 'vprof' || ind.type === 'foot' || ind.type === 'sess' || ind.type === 'pconf' || ind.type === 'ztrade' || ind.type === 'cpiv' || ind.type === 'rko') return;
   if (ind.type === 'vwap') { ind.vals = vwapCalc(ind); return runFill(ind, 0); }
   if (ind.type === 'bos' || ind.type === 'pivot' || ind.type === 'pdhl' || ind.type === 'hl' || ind.type === 'hdoji' || ind.type === 'hswitch' || ind.type === 'chop' || ind.type === 'htf' || ind.type === 'burke') return;
   ind.vals = calc(ind);
@@ -2797,7 +2800,7 @@ function fullData(ind) {
 function tailData(ind, first) {
   if (ind.tfLive && mtfLen(ind)) return fullData(ind);            // the forming higher candle moves every older bar of its period
   if (ind.type === 'macd' || ind.type === 'vol' || ind.type === 'atr' || ind.type === 'cvd') return fillPane(ind, first);
-  if (ind.type === 'vprof' || ind.type === 'foot' || ind.type === 'sess' || ind.type === 'pconf' || ind.type === 'ztrade' || ind.type === 'cpiv') return;
+  if (ind.type === 'vprof' || ind.type === 'foot' || ind.type === 'sess' || ind.type === 'pconf' || ind.type === 'ztrade' || ind.type === 'cpiv' || ind.type === 'rko') return;
   if (ind.type === 'vwap') { ind.vals = vwapCalc(ind); return runFill(ind, first); }
   if (ind.type === 'bos' || ind.type === 'pivot' || ind.type === 'pdhl' || ind.type === 'hl' || ind.type === 'hdoji' || ind.type === 'hswitch' || ind.type === 'chop' || ind.type === 'htf' || ind.type === 'burke') return;
   ind.vals = calc(ind);
@@ -2959,6 +2962,20 @@ function renderPanel() {
       `<label title="How many days in a row before the first opposite day">after <input type="number" data-k="run" min="1" max="6" step="1" value="${ind.run}" style="width:44px"> days</label>` +
       `<label title="Only show signals that agree with the first red / green day"><input type="checkbox" data-k="biasOnly" ${ind.biasOnly ? 'checked' : ''}> Only with day bias</label>` +
       `<label>Buy <input type="color" data-k="cBuy" value="${ind.cBuy}"></label><label>Sell <input type="color" data-k="cSell" value="${ind.cSell}"></label>` +
+      `<button class="x" title="Remove">Remove</button>`;
+    else if (ind.type === 'rko') row.innerHTML =
+      `<input type="checkbox" data-k="visible" ${ind.visible !== false ? 'checked' : ''} title="Show/hide">` +
+      `<b style="width:auto">Renko overlay</b>` +
+      `<label title="How the brick size is chosen. ATR: from the average candle range (like TradingView). By hand: a price size you type. Candles per brick: the size that makes a brick cover about that many of your candles on average.">Brick size <select data-k="mode">` + [['atr', 'ATR'], ['manual', 'By hand'], ['cpb', 'Candles per brick']].map(([v, t]) => opt('mode', v, t)).join('') + `</select></label>` +
+      (ind.mode === 'manual' ? `<label title="Brick size in price">Size <input type="number" data-k="box" min="0" step="any" value="${ind.box}" style="width:70px"></label>` :
+       ind.mode === 'cpb' ? `<label title="About how many of your candles one brick should cover (2, 3, 4, 10...)">Candles <input type="number" data-k="cpb" min="1" max="500" step="1" value="${ind.cpb}" style="width:56px"></label>` :
+       `<label title="ATR length">ATR <input type="number" data-k="atrLen" min="1" max="500" step="1" value="${ind.atrLen}" style="width:50px"></label>` +
+       `<label title="Brick size = ATR x this. Raise it for fewer, bigger bricks">x <input type="number" data-k="atrMult" min="0.05" max="50" step="0.05" value="${ind.atrMult}" style="width:56px"></label>` +
+       `<label title="The candles the ATR is measured on: chart = the candles you are looking at, or a length like 15m / 1h to measure it on bigger candles">on <input type="text" data-k="atrIv" value="${ind.atrIv}" style="width:52px;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:4px;padding:3px 5px"></label>`) +
+      `<label title="Show the brick wicks"><input type="checkbox" data-k="wicks" ${ind.wicks !== false ? 'checked' : ''}> Wicks</label>` +
+      `<label title="A wick is drawn only when it is at least this percent of the brick size (70 to 90 = only the long ones)">min <input type="number" data-k="wm" min="0" max="300" step="5" value="${ind.wm}" style="width:52px">%</label>` +
+      `<label title="Transparency of the bricks: low = see-through, high = solid">Opacity <input type="number" data-k="alpha" min="0.05" max="1" step="0.05" value="${ind.alpha}" style="width:56px"></label>` +
+      `<label>Up <input type="color" data-k="cUp" value="${ind.cUp}"></label><label>Down <input type="color" data-k="cDn" value="${ind.cDn}"></label>` +
       `<button class="x" title="Remove">Remove</button>`;
     else if (ind.type === 'cpiv') row.innerHTML =
       `<input type="checkbox" data-k="visible" ${ind.visible !== false ? 'checked' : ''} title="Show/hide">` +
@@ -3247,6 +3264,14 @@ function renderPanel() {
     row.querySelectorAll('[data-k]').forEach(el => {
       el.addEventListener(el.type === 'number' || el.type === 'color' ? 'input' : 'change', () => {
         const k = el.dataset.k;
+        if (ind.type === 'rko') {
+          if (el.type === 'checkbox') ind[k] = el.checked;
+          else if (el.type === 'color' || k === 'mode') ind[k] = el.value;
+          else if (k === 'atrIv') { const t = el.value.trim().toLowerCase(), iv = t === 'chart' ? 1 : parseIv(t); const ok = t === 'chart' || (iv && iv.kind === 'time'); el.style.borderColor = ok ? '' : 'var(--down)'; if (!ok) return; ind.atrIv = t === 'chart' ? 'chart' : iv.label; }
+          else { const v = Number(el.value); if (!(v > 0 || ((k === 'wm' || k === 'box') && v === 0))) return; ind[k] = v; }
+          if (k === 'mode') { saveInds(); renderPanel(); }
+          bump(); saveInds(); legend(null); return;
+        }
         if (ind.type === 'cpiv') {
           if (el.type === 'checkbox') ind[k] = el.checked;
           else if (el.type === 'color' || k === 'ptype') ind[k] = el.value;
@@ -3374,7 +3399,11 @@ $('indbtn').onclick = () => {
   renderPanel(); p.style.display = 'block';
 };
 $('pclose').onclick = () => { $('panel').style.display = 'none'; };
-document.querySelectorAll('[data-add]').forEach(b => b.onclick = () => b.dataset.add === 'apiv' ? addInd('pivot', { auto: true, cand: 900, nlev: 7 }) : addInd(b.dataset.add));
+document.querySelectorAll('[data-add]').forEach(b => b.onclick = () => {
+  if (b.dataset.add === 'apiv') addInd('pivot', { auto: true, cand: 900, nlev: 7, fit: false });
+  else if (b.dataset.add === 'rko') { addInd('rko'); if (!inds.some(i => i.type === 'pivot')) addInd('pivot', { auto: true, cand: 900, nlev: 7, fit: false }); }   // the renko overlay comes with the traditional auto pivots
+  else addInd(b.dataset.add);
+});
 
 /* ---------------- legend ---------------- */
 let hoverIdx = null;
@@ -3446,6 +3475,10 @@ function legend(idx) {
       (dj ? ` <b style="color:${i.cDoji}">doji</b>` : '') +
       ` <b class="eye dj${i.doji === 'off' ? ' off' : ''}" data-act="doji" data-i="${inds.indexOf(i)}" title="Doji dots on the MACD: click to switch between Heikin Ashi candles, normal candles and off">` +
       `doji dots: ${i.doji === 'candle' ? 'normal' : i.doji === 'off' ? 'off' : 'HA'}</b></div>`;
+  });
+  inds.filter(i => i.type === 'rko' && i.visible !== false).forEach(i => {
+    const c = rkoCalc(i);
+    html += `<div>${eye(i)}<span style="color:var(--text)">Renko overlay</span> ` + (c.warn ? `<span style="color:var(--down)">${c.warn}</span>` : `brick ${fmt(c.box)}${i.mode === 'atr' ? ` (ATR ${i.atrLen} x ${i.atrMult})` : ''} &middot; ${c.br.length} bricks, about ${c.avg.toFixed(1)} candles each`) + '</div>';
   });
   inds.filter(i => i.type === 'cpiv' && i.visible !== false).forEach(i => {
     const c = cpivCalc(i);
@@ -3559,7 +3592,7 @@ function legend(idx) {
     const zinfo = i.zones === false ? 'zones off' : zn ? `<b>${zn} zone${zn > 1 ? 's' : ''}</b>` : `<span style="color:var(--muted)">no zone yet (needs HH${zf}; try bias 0 or zone from 1)</span>`;
     html += `<div>${eye(i)}<span style="color:${i.color}">${label(i)}</span> <span style="color:var(--text)">${fmt(r.smma[k])}</span> &nbsp;&middot;&nbsp; bias ${bt} &nbsp;&middot;&nbsp; ${st} &nbsp;&middot;&nbsp; ${zinfo}</div>`;
   });
-  inds.filter(i => !['bos', 'stretch', 'pivot', 'pdhl', 'vwap', 'atr', 'hl', 'macd', 'vol', 'hdoji', 'hswitch', 'chop', 'htf', 'burke', 'vprof', 'foot', 'cvd', 'push', 'sess', 'pconf', 'ztrade', 'cpiv'].includes(i.type) && i.visible !== false && i.vals).forEach(i => {
+  inds.filter(i => !['bos', 'stretch', 'pivot', 'pdhl', 'vwap', 'atr', 'hl', 'macd', 'vol', 'hdoji', 'hswitch', 'chop', 'htf', 'burke', 'vprof', 'foot', 'cvd', 'push', 'sess', 'pconf', 'ztrade', 'cpiv', 'rko'].includes(i.type) && i.visible !== false && i.vals).forEach(i => {
     const v = i.vals.map(a => fmt(a[idx])).join(' / ');
     html += `<div>${eye(i)}<span style="color:${i.color}">${label(i)}</span> <span style="color:var(--text)">${v}</span></div>`;
   });
@@ -4545,6 +4578,7 @@ function render() {
       drawPushZones();
       drawSessions();
       drawCpiv(pw);
+      drawRko(pw);
       drawPconf();
       drawZtrade(pw);
       drawAlerts();
@@ -4710,6 +4744,100 @@ function sessCalc(ind) {
     out.push(...wins);
   }
   SESSC = { key, val: out }; return out;
+}
+let RKC = {};
+/* Renko overlay: Renko bricks built from the chart's own candles (each candle is walked open, low, high, close for an up candle,
+   open, high, low, close for a down one) and drawn over them. A brick is as wide as the candles it took to form. Wicks: the dip
+   against the first brick of a move and the push beyond its last brick, shown only when long enough (a percent of the brick). */
+function rkoBuild(box, wm) {
+  const n = raw.length, br = [], m = wm * box;
+  let anchor = null, dir = 0, lo = 0, hi = 0;
+  for (let k = 0; k < n; k++) {
+    const r = raw[k], first = br.length, pts = r[4] >= r[1] ? [r[1], r[3], r[2], r[4]] : [r[1], r[2], r[3], r[4]];
+    for (let q = 0; q < 4; q++) {
+      const p = pts[q];
+      if (anchor === null) { anchor = Math.round(p / box) * box; lo = hi = p; continue; }
+      if (p < lo) lo = p; if (p > hi) hi = p;
+      const a = anchor, n0 = br.length;
+      if ((p >= a + box && dir >= 0) || (dir < 0 && p >= a + 2 * box)) {
+        let st = dir >= 0 ? a : a + box;
+        while (p >= st + box) { br.push({ o: st, c: st + box, h: st + box, l: st, d: 1, k }); st += box; }
+        anchor = st; dir = 1;
+      } else if ((p <= a - box && dir <= 0) || (dir > 0 && p <= a - 2 * box)) {
+        let st = dir <= 0 ? a : a - box;
+        while (p <= st - box) { br.push({ o: st, c: st - box, h: st, l: st - box, d: -1, k }); st -= box; }
+        anchor = st; dir = -1;
+      }
+      if (br.length > n0) {
+        const f = br[n0], l = br[br.length - 1];
+        if (dir > 0) { if (f.l - lo >= m) f.l = Math.min(f.l, lo); if (hi - l.h >= m) l.h = Math.max(l.h, hi); }
+        else { if (hi - f.h >= m) f.h = Math.max(f.h, hi); if (l.l - lo >= m) l.l = Math.min(l.l, lo); }
+        lo = hi = p;
+      }
+    }
+    const cnt = br.length - first;
+    for (let j = 0; j < cnt; j++) br[first + j].x1 = k - 0.5 + (j + 1) / cnt;      // the brick ends inside the candle that completed it
+  }
+  let prev = -0.5; for (const b of br) { b.x0 = prev; prev = b.x1; }
+  return br;
+}
+function rkoAtr(ind) {
+  let rows = raw;
+  if (ind.atrIv !== 'chart') {                                          // measure the ATR on bigger candles made from the loaded ones
+    const iv = parseIv(ind.atrIv); if (!iv || iv.kind !== 'time' || iv.n <= (kind === 'time' ? tfSec : 1)) { rows = raw; }
+    else {
+      rows = [];
+      for (const r of raw) { const b = periodStart(r[5], iv.n, anchor), p = rows[rows.length - 1]; if (!p || b > p.b) rows.push({ b, 2: r[2], 3: r[3], 4: r[4] }); else { if (r[2] > p[2]) p[2] = r[2]; if (r[3] < p[3]) p[3] = r[3]; p[4] = r[4]; } }
+    }
+  }
+  let a = 0;
+  for (let i = 1; i < rows.length; i++) { const tr = Math.max(rows[i][2] - rows[i][3], Math.abs(rows[i][2] - rows[i - 1][4]), Math.abs(rows[i][3] - rows[i - 1][4])), L = Math.min(ind.atrLen, i); a = a ? (a * (L - 1) + tr) / L : tr; }
+  return a;
+}
+function rkoCalc(ind) {
+  const n = raw.length;
+  if (kind !== 'time') return { warn: 'use a time chart (candles) for the overlay', br: [], box: 0, avg: 0 };
+  if (n < 5) return { warn: '', br: [], box: 0, avg: 0 };
+  const L = raw[n - 1], key = [n, L[2], L[3], L[4], tf, ind.mode, ind.box, ind.atrLen, ind.atrMult, ind.atrIv, ind.cpb, ind.wicks !== false ? ind.wm : 'x'].join('|');
+  if (RKC[ind.id] && RKC[ind.id].key === key) return RKC[ind.id].val;
+  const wm = ind.wicks !== false ? ind.wm / 100 : 1e9;
+  let box = 0;
+  if (ind.mode === 'manual') box = Number(ind.box);
+  else if (ind.mode === 'cpb') {                                        // find the size whose bricks cover about N candles each (bisection)
+    let lo = 0, hi = 1;
+    for (const r of raw) { if (r[2] - r[3] > hi) hi = r[2] - r[3]; }
+    lo = hi / 2000; hi = hi * 40;
+    for (let it = 0; it < 14; it++) {
+      const mid = Math.sqrt(lo * hi), b = rkoBuild(mid, 1e9).length || 1;
+      if (n / b > ind.cpb) hi = mid; else lo = mid;                      // too many candles per brick: the brick is too big
+    }
+    box = Math.sqrt(lo * hi);
+  } else box = rkoAtr(ind) * ind.atrMult;
+  if (!(box > 0)) return { warn: ind.mode === 'manual' ? 'type a brick size' : 'no size could be worked out yet', br: [], box: 0, avg: 0 };
+  const br = rkoBuild(box, wm);
+  const val = { warn: '', br, box, avg: br.length ? n / br.length : 0 };
+  RKC[ind.id] = { key, val }; return val;
+}
+function drawRko(pw) {
+  const r = ts.getVisibleLogicalRange(); if (!r) return;
+  inds.filter(i => i.type === 'rko' && i.visible !== false).forEach(ind => {
+    const c = rkoCalc(ind); if (!c.br.length) return;
+    ctx.lineWidth = 1;
+    for (const b of c.br) {
+      if (b.x1 < r.from - 1 || b.x0 > r.to + 1) continue;
+      const xa = l2x(b.x0), xb = l2x(b.x1); if (xa == null || xb == null) continue;
+      const ya = series.priceToCoordinate(b.o), yb = series.priceToCoordinate(b.c); if (ya == null || yb == null) continue;
+      const col = b.d > 0 ? ind.cUp : ind.cDn, top = Math.min(ya, yb), h = Math.max(1, Math.abs(yb - ya)), x = Math.max(0, xa), w = Math.min(pw, xb) - x;
+      if (w <= 0) continue;
+      ctx.globalAlpha = ind.alpha; ctx.fillStyle = col; ctx.fillRect(x, top, w, h);
+      ctx.globalAlpha = Math.min(1, ind.alpha + 0.35); ctx.strokeStyle = col; ctx.strokeRect(x + 0.5, top + 0.5, Math.max(0, w - 1), Math.max(0, h - 1));
+      if (ind.wicks !== false && (b.h > Math.max(b.o, b.c) + 1e-9 || b.l < Math.min(b.o, b.c) - 1e-9)) {
+        const yh = series.priceToCoordinate(b.h), yl = series.priceToCoordinate(b.l), xm = (xa + xb) / 2;
+        if (yh != null && yl != null && xm >= 0 && xm <= pw) { ctx.globalAlpha = 0.9; ctx.beginPath(); ctx.moveTo(xm, yh); ctx.lineTo(xm, yl); ctx.stroke(); }
+      }
+    }
+    ctx.globalAlpha = 1;
+  });
 }
 let CPC = {};
 /* Candle pivots: the previous N finished candles (the forming candle is left out) give the high, low and close, and the
