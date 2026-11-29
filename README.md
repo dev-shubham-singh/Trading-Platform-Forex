@@ -286,3 +286,6 @@ On a Renko chart a **Wicks** tick box appears next to the brick size. With it on
 
 ## Candle pivots (last N candles)
 Indicators > **Candle pivots (last N candles)**: pivot levels P and R1..R8 / S1..S8 worked out from the last N finished candles of the timeframe you are on (default 900; the forming candle is left out). Switch from 1 second to 1 hour and the levels are rebuilt from the last 900 candles of that timeframe. Type any count in **Candles** (900, 720, 500...), choose the formula (Traditional by default), how many levels (default 7), and whether names and prices show. The legend shows the high, low and close used. It updates as each candle closes.
+
+## Auto pivots (period = N candles, static)
+Indicators > **Auto pivots (period = N candles, static)** is the normal Pivot points indicator with **Auto** ticked: its period is worked out from the chart timeframe as N candles (900 by default), and the levels then stay fixed for the whole period, like any pivot. 1 second chart = 15 minute pivots, 15 second = 3 h 45 m, 1 minute = 15 hour, 5 minute = 75 hour, 1 hour = 900 hour (type 150 in **Candles** for 150 hour pivots on the 1 hour chart). Untick Auto to type a period yourself. Uses the same R1-R8 / S1-S8, types, past periods and look as Pivot points.

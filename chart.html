@@ -479,6 +479,7 @@
     <button data-add="pivot">Pivot points</button>
     <button data-add="hl">Candle high/low sweeps</button>
     <button data-add="pdhl">Previous day high/low</button>
+    <button data-add="apiv" title="Auto pivots: ordinary fixed-period pivots whose period is set for you from the chart timeframe: N candles long (900 by default). 1 second chart = 15 minute pivots, 1 minute chart = 15 hour pivots. The levels stay put for the whole period.">Auto pivots (period = N candles, static)</button>
     <button data-add="cpiv" title="Candle pivots: pivot levels R1-R8 / S1-S8 worked out from the last N candles of whatever timeframe you are on (900 by default), not from a fixed time period. Change the timeframe and the levels follow.">Candle pivots (last N candles)</button>
     <button data-add="ztrade" title="Pivot zone trades: for every R1-R2 and S1-S2 zone, shows where the break of structure (BOS) entry was and where the stop loss sat (behind the last stop hunts), and how the trade went. Needs a Pivot points indicator.">Zone trades (R1-R2 / S1-S2 entry + stop)</button>
     <button data-add="pconf" title="Pivot confluence: fair value gaps (FVG), how much volume traded at each pivot level, and optional stop-loss ideas. Needs a Pivot points indicator. Each part can be switched off.">Pivot volume + FVG + stop idea</button>
@@ -1141,7 +1142,12 @@ function computePivots(ind) {
     ind.pivWarn = kind === 'time' && tfSec >= 86400 ? 'use an interval shorter than 1 day' : '';
     return;
   }
-  const iv = parseIv(ind.iv);
+  let iv = parseIv(ind.iv);
+  if (ind.auto) {                                          // period = N candles of the chart timeframe, a fixed length of time
+    const T = Math.max(1, Math.round((ind.cand || 900) * (kind === 'time' ? tfSec : 1)));
+    const lab = T % 86400 === 0 ? T / 86400 + 'd' : T % 3600 === 0 ? T / 3600 + 'h' : T % 60 === 0 ? T / 60 + 'm' : T < 3600 ? T + 's' : (T / 3600).toFixed(2).replace(/\.?0+$/, '') + 'h';
+    iv = { kind: 'time', n: T, label: lab }; if (ind.iv !== lab) { ind.iv = lab; setTimeout(renderPanel, 0); }
+  }
   if (iv && iv.kind === 'time' && iv.n >= 60 && !(kind === 'time' && tfSec >= 60)) {      // Renko, Kagi, tick and second charts: the levels come from real minute / hour candles
     const e = pivSource(iv.n);
     ind.piv = e.rows && raw.length ? pivotCalc(e.rows, iv.n, ind.ptype, ind.nlev, anchor) : [];
@@ -1149,6 +1155,7 @@ function computePivots(ind) {
     return;
   }
   ind.piv = iv && iv.kind === 'time' && raw.length ? pivotCalc(raw, iv.n, ind.ptype, ind.nlev, anchor) : [];
+  if (ind.auto && raw.length && !ind.piv.length) { ind.pivWarn = `not enough candles loaded for a ${ind.iv} period (${ind.cand} candles): lower Candles`; return; }
   ind.pivWarn = kind === 'time' && iv && iv.n < tfSec ? `pivot period ${ind.iv} is shorter than the chart interval ${tf}` : '';
 }
 /* Pivot levels on charts that are not made of minute candles (Renko, Kagi, ticks, seconds): the previous period's high, low and
@@ -2682,7 +2689,7 @@ function label(ind) {
 }
 function labelBase(ind) {
   if (ind.type === 'bos') return 'HA BOS';
-  if (ind.type === 'pivot') return `Pivots ${ind.iv}`;
+  if (ind.type === 'pivot') return ind.auto ? `Auto pivots ${ind.cand} candles = ${ind.iv}` : `Pivots ${ind.iv}`;
   if (ind.type === 'hl') return `H/L ${ind.iv}`;
   if (ind.type === 'macd') return `MACD ${ind.src === 'real' ? 'close' : 'HA close'} ${ind.fast} ${ind.slow} ${ind.sig}`;
   if (ind.type === 'vol') return 'Volume';
@@ -2817,9 +2824,9 @@ function swapTfInds(from, to) {
   inds = (m[to] || []).map(x => ({ ...(IND_DEFAULTS[x.type] || {}), ...x, id: Date.now() + Math.random(), series: [], vals: null, res: null }));
   inds.forEach(makeSeries); layoutPanes(); saveInds(); renderPanel(); legend(null);
 }
-function addInd(type) {
+function addInd(type, extra) {
   const ind = { id: Date.now() + Math.random(), type, src: 'ha', width: type === 'bb' ? 1 : 2,
-                visible: true, ...IND_DEFAULTS[type], series: [], vals: null, res: null };
+                visible: true, ...IND_DEFAULTS[type], ...extra, series: [], vals: null, res: null };
   inds.push(ind); makeSeries(ind); if (raw.length) fullData(ind);
   if (type === 'bos' || type === 'stretch' || type === 'pivot' || type === 'pdhl' || type === 'hl' || type === 'hdoji' || type === 'hswitch' || type === 'chop' || type === 'htf' || type === 'burke' || type === 'push') refreshBos();
   saveInds(); renderPanel(); legend(null);
@@ -2846,9 +2853,11 @@ function renderPanel() {
     else if (ind.type === 'pivot') row.innerHTML =
       `<input type="checkbox" data-k="visible" ${ind.visible !== false ? 'checked' : ''} title="Show/hide">` +
       `<b style="width:auto">Pivots</b>` +
+      `<label title="Auto: the period follows the chart timeframe and is N candles long (1 second chart: 900 candles = 15 minutes; 1 minute chart: 15 hours; 1 hour chart: 900 hours). The levels stay fixed for the whole period."><input type="checkbox" data-k="auto" ${ind.auto ? 'checked' : ''}> Auto</label>` +
+      (ind.auto ? `<label title="How many candles long each pivot period is. 900 by default; around 850 to 950 works the same.">Candles <input type="number" data-k="cand" min="2" max="100000" step="10" value="${ind.cand}" style="width:64px"></label><b style="width:auto;color:var(--muted)" title="Current period length">= ${ind.iv}</b>` :
       `<label title="Pivot period: 1m, 5m, 15m, 1h, 4h, 1d or any custom length. Press Enter.">Period ` +
       `<input type="text" data-k="iv" value="${ind.iv}" style="width:58px;background:var(--bg);color:var(--text);` +
-      `border:1px solid var(--line);border-radius:4px;padding:3px 5px"></label>` +
+      `border:1px solid var(--line);border-radius:4px;padding:3px 5px"></label>`) +
       `<label>Type <select data-k="ptype">${Object.entries(PIVOT_TYPES).map(([v, t]) => opt('ptype', v, t)).join('')}</select></label>` +
       `<label>Levels <select data-k="nlev">${[1, 2, 3, 4, 5, 6, 7, 8].map(n => opt('nlev', n, `R${n} / S${n}`)).join('')}</select></label>` +
       `<label><input type="checkbox" data-k="labels" ${ind.labels ? 'checked' : ''}> Labels</label>` +
@@ -3339,7 +3348,7 @@ function renderPanel() {
         } else {
           makeSeries(ind); if (raw.length) fullData(ind);
         }
-        if (k === 'tf' && MTF_TYPES.includes(ind.type)) { saveInds(); renderPanel(); legend(null); return; }
+        if ((k === 'tf' && MTF_TYPES.includes(ind.type)) || (k === 'auto' && ind.type === 'pivot')) { saveInds(); renderPanel(); legend(null); return; }
         saveInds(); legend(null);
       });
     });
@@ -3365,7 +3374,7 @@ $('indbtn').onclick = () => {
   renderPanel(); p.style.display = 'block';
 };
 $('pclose').onclick = () => { $('panel').style.display = 'none'; };
-document.querySelectorAll('[data-add]').forEach(b => b.onclick = () => addInd(b.dataset.add));
+document.querySelectorAll('[data-add]').forEach(b => b.onclick = () => b.dataset.add === 'apiv' ? addInd('pivot', { auto: true, cand: 900, nlev: 7 }) : addInd(b.dataset.add));
 
 /* ---------------- legend ---------------- */
 let hoverIdx = null;
