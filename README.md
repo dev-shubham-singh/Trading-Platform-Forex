@@ -283,3 +283,6 @@ On a Renko chart a **Wicks** tick box appears next to the brick size. With it on
 - **Pivot points** on Renko, Kagi, tick and second charts are now calculated from the real 1 minute candles (1 hour candles for periods of 4h or more), traditional formula, so they show whatever the brick size and however little the bricks cover.
 
 **Renko wick filter:** next to Wicks there is a **% min** box (default 35): wicks shorter than that part of the brick size are hidden, so only real rejections show. 0 shows every wick; 100 shows only wicks as long as a whole brick. Press Enter after typing.
+
+## Candle pivots (last N candles)
+Indicators > **Candle pivots (last N candles)**: pivot levels P and R1..R8 / S1..S8 worked out from the last N finished candles of the timeframe you are on (default 900; the forming candle is left out). Switch from 1 second to 1 hour and the levels are rebuilt from the last 900 candles of that timeframe. Type any count in **Candles** (900, 720, 500...), choose the formula (Traditional by default), how many levels (default 7), and whether names and prices show. The legend shows the high, low and close used. It updates as each candle closes.

@@ -479,6 +479,7 @@
     <button data-add="pivot">Pivot points</button>
     <button data-add="hl">Candle high/low sweeps</button>
     <button data-add="pdhl">Previous day high/low</button>
+    <button data-add="cpiv" title="Candle pivots: pivot levels R1-R8 / S1-S8 worked out from the last N candles of whatever timeframe you are on (900 by default), not from a fixed time period. Change the timeframe and the levels follow.">Candle pivots (last N candles)</button>
     <button data-add="ztrade" title="Pivot zone trades: for every R1-R2 and S1-S2 zone, shows where the break of structure (BOS) entry was and where the stop loss sat (behind the last stop hunts), and how the trade went. Needs a Pivot points indicator.">Zone trades (R1-R2 / S1-S2 entry + stop)</button>
     <button data-add="pconf" title="Pivot confluence: fair value gaps (FVG), how much volume traded at each pivot level, and optional stop-loss ideas. Needs a Pivot points indicator. Each part can be switched off.">Pivot volume + FVG + stop idea</button>
     <button data-add="sess" class="mt5only" title="Asia / London / New York session high and low as thin lines, with an optional soft shade. Gold chart only.">Sessions (high / low)</button>
@@ -779,6 +780,7 @@ const IND_DEFAULTS = {
   vprof: { mode: 'session', day: 'broker', rows: 24, va: 70, width: 30, showVA: true, last: 'all',
            cUp: '#1592e6', cDn: '#fbc123', cPoc: '#ff5252' },
   ztrade: { hist: 5, swK: 3, swN: 2, buf: 0.1, shade: true, labels: true, rr: true, maxPer: 1, cBuy: '#26a69a', cSell: '#ef5350' },
+  cpiv: { n: 900, ptype: 'traditional', nlev: 7, labels: true, prices: true, width: 1, cP: '#f7c948', cR: '#ef5350', cS: '#26a69a' },
   pconf: { fvgOn: true, volOn: true, slOn: false, slMode: 'sweep', swN: 2, swK: 3, swBuf: 0.1, atOnly: false, look: 300, fvgMax: 6, fvgMin: 0.3, band: 0.25, buf: 0.5, cUp: '#26a69a', cDn: '#ef5350' },
   foot: { step: 'auto', show: 'bidask', imb: 3, cBuy: '#26a69a', cSell: '#ef5350' },
   cvd: { show: 'cvd', reset: 'session', day: 'broker', color: '#ffb74d', cUp: '#26a69a', cDn: '#ef5350' },
@@ -2699,6 +2701,7 @@ function labelBase(ind) {
   if (ind.type === 'sess') return 'Sessions';
   if (ind.type === 'pconf') return 'Pivot confluence';
   if (ind.type === 'ztrade') return 'Zone trades';
+  if (ind.type === 'cpiv') return 'Candle pivots';
   if (ind.type === 'push') return `Push count (SMMA ${ind.smLen}${ind.sIv ? ' ' + ind.sIv : ''})`;
   return ind.type === 'bb' ? `BB ${ind.len} ${ind.mult}` : `${ind.type.toUpperCase()} ${ind.len}`;
 }
@@ -2738,7 +2741,7 @@ function makeSeries(ind) {
       lastValueVisible: false, priceFormat: { type: 'volume' } }));
     layoutPanes(); return;
   }
-  if (ind.type === 'chop' || ind.type === 'sess' || ind.type === 'pconf' || ind.type === 'ztrade') return;
+  if (ind.type === 'chop' || ind.type === 'sess' || ind.type === 'pconf' || ind.type === 'ztrade' || ind.type === 'cpiv') return;
   if (ind.type === 'hl' || ind.type === 'hdoji' || ind.type === 'hswitch' || ind.type === 'htf' || ind.type === 'burke') { ind.hlN = 0; return; }       // lanes are created by fillHL as needed
   if (ind.type === 'pivot' || ind.type === 'pdhl') {
     ind.pnames = pivotNames(ind);
@@ -2773,7 +2776,7 @@ function makeSeries(ind) {
 const lineShown = ind => ind.visible !== false && !((ind.type === 'smma' || ind.type === 'push') && ind.line === false);   // SMMA: line can be hidden while its candle colours stay
 function fullData(ind) {
   if (ind.type === 'macd' || ind.type === 'vol' || ind.type === 'atr' || ind.type === 'cvd') return fillPane(ind);
-  if (ind.type === 'vprof' || ind.type === 'foot' || ind.type === 'sess' || ind.type === 'pconf' || ind.type === 'ztrade') return;
+  if (ind.type === 'vprof' || ind.type === 'foot' || ind.type === 'sess' || ind.type === 'pconf' || ind.type === 'ztrade' || ind.type === 'cpiv') return;
   if (ind.type === 'vwap') { ind.vals = vwapCalc(ind); return runFill(ind, 0); }
   if (ind.type === 'bos' || ind.type === 'pivot' || ind.type === 'pdhl' || ind.type === 'hl' || ind.type === 'hdoji' || ind.type === 'hswitch' || ind.type === 'chop' || ind.type === 'htf' || ind.type === 'burke') return;
   ind.vals = calc(ind);
@@ -2787,7 +2790,7 @@ function fullData(ind) {
 function tailData(ind, first) {
   if (ind.tfLive && mtfLen(ind)) return fullData(ind);            // the forming higher candle moves every older bar of its period
   if (ind.type === 'macd' || ind.type === 'vol' || ind.type === 'atr' || ind.type === 'cvd') return fillPane(ind, first);
-  if (ind.type === 'vprof' || ind.type === 'foot' || ind.type === 'sess' || ind.type === 'pconf' || ind.type === 'ztrade') return;
+  if (ind.type === 'vprof' || ind.type === 'foot' || ind.type === 'sess' || ind.type === 'pconf' || ind.type === 'ztrade' || ind.type === 'cpiv') return;
   if (ind.type === 'vwap') { ind.vals = vwapCalc(ind); return runFill(ind, first); }
   if (ind.type === 'bos' || ind.type === 'pivot' || ind.type === 'pdhl' || ind.type === 'hl' || ind.type === 'hdoji' || ind.type === 'hswitch' || ind.type === 'chop' || ind.type === 'htf' || ind.type === 'burke') return;
   ind.vals = calc(ind);
@@ -2947,6 +2950,17 @@ function renderPanel() {
       `<label title="How many days in a row before the first opposite day">after <input type="number" data-k="run" min="1" max="6" step="1" value="${ind.run}" style="width:44px"> days</label>` +
       `<label title="Only show signals that agree with the first red / green day"><input type="checkbox" data-k="biasOnly" ${ind.biasOnly ? 'checked' : ''}> Only with day bias</label>` +
       `<label>Buy <input type="color" data-k="cBuy" value="${ind.cBuy}"></label><label>Sell <input type="color" data-k="cSell" value="${ind.cSell}"></label>` +
+      `<button class="x" title="Remove">Remove</button>`;
+    else if (ind.type === 'cpiv') row.innerHTML =
+      `<input type="checkbox" data-k="visible" ${ind.visible !== false ? 'checked' : ''} title="Show/hide">` +
+      `<b style="width:auto">Candle pivots</b>` +
+      `<label title="How many candles the levels are worked out from: the last N finished candles of the timeframe you are on (900 = the last 900 candles, whether they are 1 second or 1 hour candles).">Candles <input type="number" data-k="n" min="2" max="20000" step="1" value="${ind.n}" style="width:70px"></label>` +
+      `<select data-k="ptype" title="Pivot formula">` + Object.entries(PIVOT_TYPES).map(([k, v]) => `<option value="${k}" ${ind.ptype === k ? 'selected' : ''}>${v}</option>`).join('') + `</select>` +
+      `<label title="How many levels above and below (up to 8)">Levels <input type="number" data-k="nlev" min="1" max="8" step="1" value="${ind.nlev}" style="width:42px"></label>` +
+      `<label><input type="checkbox" data-k="labels" ${ind.labels !== false ? 'checked' : ''}> Names</label>` +
+      `<label><input type="checkbox" data-k="prices" ${ind.prices !== false ? 'checked' : ''}> Prices</label>` +
+      `<label>Width <input type="number" data-k="width" min="1" max="4" step="1" value="${ind.width}" style="width:40px"></label>` +
+      `<label>P <input type="color" data-k="cP" value="${ind.cP}"></label><label>R <input type="color" data-k="cR" value="${ind.cR}"></label><label>S <input type="color" data-k="cS" value="${ind.cS}"></label>` +
       `<button class="x" title="Remove">Remove</button>`;
     else if (ind.type === 'ztrade') row.innerHTML =
       `<input type="checkbox" data-k="visible" ${ind.visible !== false ? 'checked' : ''} title="Show/hide">` +
@@ -3224,6 +3238,12 @@ function renderPanel() {
     row.querySelectorAll('[data-k]').forEach(el => {
       el.addEventListener(el.type === 'number' || el.type === 'color' ? 'input' : 'change', () => {
         const k = el.dataset.k;
+        if (ind.type === 'cpiv') {
+          if (el.type === 'checkbox') ind[k] = el.checked;
+          else if (el.type === 'color' || k === 'ptype') ind[k] = el.value;
+          else { const v = Math.floor(Number(el.value)); if (!(v >= 1)) return; ind[k] = k === 'nlev' ? Math.min(8, v) : k === 'width' ? Math.min(4, v) : Math.max(2, v); }
+          bump(); saveInds(); legend(null); return;
+        }
         if (ind.type === 'ztrade') {
           if (el.type === 'checkbox') ind[k] = el.checked;
           else if (el.type === 'color') ind[k] = el.value;
@@ -3418,6 +3438,10 @@ function legend(idx) {
       ` <b class="eye dj${i.doji === 'off' ? ' off' : ''}" data-act="doji" data-i="${inds.indexOf(i)}" title="Doji dots on the MACD: click to switch between Heikin Ashi candles, normal candles and off">` +
       `doji dots: ${i.doji === 'candle' ? 'normal' : i.doji === 'off' ? 'off' : 'HA'}</b></div>`;
   });
+  inds.filter(i => i.type === 'cpiv' && i.visible !== false).forEach(i => {
+    const c = cpivCalc(i);
+    html += `<div>${eye(i)}<span style="color:var(--text)">Candle pivots ${i.n}</span> ` + (c.warn ? `<span style="color:var(--down)">${c.warn}</span>` : `H ${fmt(c.H)} L ${fmt(c.L)} C ${fmt(c.C)}`) + '</div>';
+  });
   inds.filter(i => i.type === 'ztrade' && i.visible !== false).forEach(i => {
     const z = ztradeCalc(i), w = z.trades.filter(t => t.rMax >= 1 && !t.hitSL).length;
     html += `<div>${eye(i)}<span style="color:var(--text)">Zone trades</span> ` + (z.warn ? `<span style="color:var(--down)">${z.warn}</span>` : `${z.trades.length} entries in the last ${i.hist} periods, ${z.trades.filter(t => t.hitSL).length} stopped out, ${w} ran 1R or more`) + '</div>';
@@ -3526,7 +3550,7 @@ function legend(idx) {
     const zinfo = i.zones === false ? 'zones off' : zn ? `<b>${zn} zone${zn > 1 ? 's' : ''}</b>` : `<span style="color:var(--muted)">no zone yet (needs HH${zf}; try bias 0 or zone from 1)</span>`;
     html += `<div>${eye(i)}<span style="color:${i.color}">${label(i)}</span> <span style="color:var(--text)">${fmt(r.smma[k])}</span> &nbsp;&middot;&nbsp; bias ${bt} &nbsp;&middot;&nbsp; ${st} &nbsp;&middot;&nbsp; ${zinfo}</div>`;
   });
-  inds.filter(i => !['bos', 'stretch', 'pivot', 'pdhl', 'vwap', 'atr', 'hl', 'macd', 'vol', 'hdoji', 'hswitch', 'chop', 'htf', 'burke', 'vprof', 'foot', 'cvd', 'push', 'sess', 'pconf', 'ztrade'].includes(i.type) && i.visible !== false && i.vals).forEach(i => {
+  inds.filter(i => !['bos', 'stretch', 'pivot', 'pdhl', 'vwap', 'atr', 'hl', 'macd', 'vol', 'hdoji', 'hswitch', 'chop', 'htf', 'burke', 'vprof', 'foot', 'cvd', 'push', 'sess', 'pconf', 'ztrade', 'cpiv'].includes(i.type) && i.visible !== false && i.vals).forEach(i => {
     const v = i.vals.map(a => fmt(a[idx])).join(' / ');
     html += `<div>${eye(i)}<span style="color:${i.color}">${label(i)}</span> <span style="color:var(--text)">${v}</span></div>`;
   });
@@ -4511,6 +4535,7 @@ function render() {
       drawStretch();
       drawPushZones();
       drawSessions();
+      drawCpiv(pw);
       drawPconf();
       drawZtrade(pw);
       drawAlerts();
@@ -4676,6 +4701,39 @@ function sessCalc(ind) {
     out.push(...wins);
   }
   SESSC = { key, val: out }; return out;
+}
+let CPC = {};
+/* Candle pivots: the previous N finished candles (the forming candle is left out) give the high, low and close, and the
+   chosen pivot formula turns them into P and R1..R8 / S1..S8. Counted in candles, so it works on any timeframe, Renko included. */
+function cpivCalc(ind) {
+  const n = raw.length, N = Math.max(2, ind.n | 0);
+  if (n < 3) return { warn: 'not enough candles loaded', lv: [] };
+  const end = n - 1, st = Math.max(0, end - N), last = raw[end - 1];
+  const key = [end, last[2], last[3], last[4], N, ind.ptype, ind.nlev, tf, kind].join('|');
+  if (CPC[ind.id] && CPC[ind.id].key === key) return CPC[ind.id].val;
+  let H = -Infinity, L = Infinity;
+  for (let i = st; i < end; i++) { if (raw[i][2] > H) H = raw[i][2]; if (raw[i][3] < L) L = raw[i][3]; }
+  const C = raw[end - 1][4], all = pivotLevels(ind.ptype, H, L, C, raw[end][1]);
+  const lv = Object.entries(all).filter(([nm]) => nm === 'P' || Number(nm.slice(1)) <= ind.nlev).sort((a, b) => b[1] - a[1]);
+  const val = { warn: end - st < N ? `only ${end - st} candles loaded (asked for ${N})` : '', lv, H, L, C, st, end };
+  CPC[ind.id] = { key, val }; return val;
+}
+function drawCpiv(pw) {
+  inds.filter(i => i.type === 'cpiv' && i.visible !== false).forEach(ind => {
+    const c = cpivCalc(ind); if (!c.lv.length) return;
+    const x0 = Math.max(0, l2x(c.st) ?? 0);
+    ctx.font = '10px sans-serif'; ctx.textBaseline = 'alphabetic'; ctx.lineWidth = ind.width || 1;
+    for (const [nm, v] of c.lv) {
+      const y = series.priceToCoordinate(v); if (y == null || y < -2 || y > paneH() + 2) continue;
+      const col = nm === 'P' ? ind.cP : nm[0] === 'R' ? ind.cR : ind.cS;
+      ctx.globalAlpha = nm === 'P' ? 0.95 : 0.8; ctx.strokeStyle = col; ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(pw, y); ctx.stroke();
+      if (ind.labels !== false || ind.prices !== false) {
+        ctx.fillStyle = col; ctx.globalAlpha = 0.95; ctx.textAlign = 'right';
+        ctx.fillText((ind.labels !== false ? nm + ' ' : '') + (ind.prices !== false ? fmt(v) : ''), pw - 4, y - 3); ctx.textAlign = 'left';
+      }
+    }
+    ctx.globalAlpha = 1;
+  });
 }
 let ZTC = {};
 /* Zone trades: in each pivot period, a BUY zone (S1 to S2) and a SELL zone (R1 to R2). The entry is the first break of structure (BOS)
