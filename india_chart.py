@@ -615,10 +615,10 @@ class TickBuilder:
 
 
 class RenkoBuilder:
-    def __init__(self, box, wick=False):
+    def __init__(self, box, wick=False, wmin=0.0):
         self.box, self.rows, self.done = float(box), [], 0
         self.anchor, self.dir = None, 0
-        self.wick, self.lo, self.hi = bool(wick), None, None
+        self.wick, self.lo, self.hi, self.wmin = bool(wick), None, None, float(wmin)
 
     def feed(self, t, b):
         box, rows = self.box, self.rows
@@ -646,10 +646,17 @@ class RenkoBuilder:
                     start -= box
                 self.anchor, self.dir = start, -1
             if self.wick and len(rows) > n0:
+                m = self.wmin * box
                 if self.dir > 0:
-                    rows[n0][3] = min(rows[n0][3], self.lo); rows[-1][2] = max(rows[-1][2], self.hi)
+                    if rows[n0][3] - self.lo >= m:
+                        rows[n0][3] = min(rows[n0][3], self.lo)
+                    if self.hi - rows[-1][2] >= m:
+                        rows[-1][2] = max(rows[-1][2], self.hi)
                 else:
-                    rows[n0][2] = max(rows[n0][2], self.hi); rows[-1][3] = min(rows[-1][3], self.lo)
+                    if self.hi - rows[n0][2] >= m:
+                        rows[n0][2] = max(rows[n0][2], self.hi)
+                    if rows[-1][3] - self.lo >= m:
+                        rows[-1][3] = min(rows[-1][3], self.lo)
             if len(rows) > n0:
                 self.lo = self.hi = p
 
@@ -795,8 +802,8 @@ class HistBuilder(TimeBuilder):
 BUILDERS, BUILDERS_LOCK = {}, threading.Lock()
 
 
-def builder_for(sym, kind, p):
-    key = (sym, kind, p)
+def builder_for(sym, kind, p, wm=0.0):
+    key = (sym, kind, p, wm) if kind == "renkow" else (sym, kind, p)
     with BUILDERS_LOCK:
         bd = BUILDERS.get(key)
     if bd is None:
@@ -811,7 +818,7 @@ def builder_for(sym, kind, p):
             if bd is None:
                 bd = TimeBuilder(p, anchor_of(sym))
         else:
-            bd = {"tick": TickBuilder, "renko": RenkoBuilder, "renkow": lambda b: RenkoBuilder(b, True), "kagi": KagiBuilder}[kind](p)
+            bd = {"tick": TickBuilder, "renko": RenkoBuilder, "renkow": lambda b: RenkoBuilder(b, True, wm), "kagi": KagiBuilder}[kind](p)
         bd.lock = threading.Lock()
         with BUILDERS_LOCK:
             bd = BUILDERS.setdefault(key, bd)
@@ -856,9 +863,9 @@ def status(sym):
     return {"bid": q["bid"], "ask": q["ask"], "server_ms": srv}
 
 
-def get_bars(sym, kind, p, since, wick=False):
+def get_bars(sym, kind, p, since, wick=False, wm=0.0):
     FEED.want([sym])
-    bd = builder_for(sym, "renkow" if kind == "renko" and wick else kind, p if kind != "tick" else int(p))
+    bd = builder_for(sym, "renkow" if kind == "renko" and wick else kind, p if kind != "tick" else int(p), wm)
     rows = bd.rows
     if since is not None:
         lo, hi = 0, len(rows)
@@ -1257,7 +1264,7 @@ def make_handler():
                     if not p > 0:
                         return self.js({"error": "interval must be above zero"}, 400)
                     since = q.get("since")
-                    rows, extra = get_bars(sym, kind, p, float(since) if since is not None else None, q.get("wick") == "1")
+                    rows, extra = get_bars(sym, kind, p, float(since) if since is not None else None, q.get("wick") == "1", float(q.get("wm", "0") or 0))
                     hrs = float(q.get("hours", "0") or 0)
                     if since is None and hrs > 0 and kind == "time" and p < 60 and rows:
                         cut = rows[-1][0] - hrs * 3600        # second charts: only the newest N hours

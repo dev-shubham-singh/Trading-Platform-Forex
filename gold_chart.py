@@ -268,9 +268,9 @@ class RenkoBuilder:
     """Classic Renko on bid: a brick per `box` move; a reversal needs two boxes. With wick=True a brick also shows how far
     price went against it (the low of an up brick) and beyond it (the high of the last brick of a run) before the move was done."""
 
-    def __init__(self, box, wick=False):
+    def __init__(self, box, wick=False, wmin=0.0):
         self.box, self.rows, self.done = float(box), [], 0
-        self.wick, self.lo, self.hi = bool(wick), None, None
+        self.wick, self.lo, self.hi, self.wmin = bool(wick), None, None, float(wmin)      # wmin: smallest wick shown, as a part of the brick
         self.anchor, self.dir = None, 0                # anchor = close of the last brick
         self.pend = 0                                  # ticks since the last brick (its volume)
 
@@ -304,12 +304,17 @@ class RenkoBuilder:
             if len(rows) > n0:
                 rows[n0][6] = self.pend; self.pend = 0
                 if self.wick:
+                    m = self.wmin * box                                         # wicks shorter than this are left out
                     if self.dir > 0:
-                        rows[n0][3] = min(rows[n0][3], self.lo)                 # the dip against the first brick
-                        rows[-1][2] = max(rows[-1][2], self.hi)                 # the push beyond the last brick
+                        if rows[n0][3] - self.lo >= m:
+                            rows[n0][3] = min(rows[n0][3], self.lo)             # the dip against the first brick
+                        if self.hi - rows[-1][2] >= m:
+                            rows[-1][2] = max(rows[-1][2], self.hi)             # the push beyond the last brick
                     else:
-                        rows[n0][2] = max(rows[n0][2], self.hi)
-                        rows[-1][3] = min(rows[-1][3], self.lo)
+                        if self.hi - rows[n0][2] >= m:
+                            rows[n0][2] = max(rows[n0][2], self.hi)
+                        if rows[-1][3] - self.lo >= m:
+                            rows[-1][3] = min(rows[-1][3], self.lo)
                 self.lo = self.hi = p
 
 
@@ -354,12 +359,12 @@ class KagiBuilder:
 BUILDERS, BUILDERS_LOCK = {}, threading.Lock()
 
 
-def builder_for(sym, kind, p):
-    key = (sym, kind, p)
+def builder_for(sym, kind, p, wm=0.0):
+    key = (sym, kind, p, wm) if kind == "renkow" else (sym, kind, p)
     with BUILDERS_LOCK:
         bd = BUILDERS.get(key)
         if bd is None:
-            bd = {"time": TimeBuilder, "tick": TickBuilder, "renko": RenkoBuilder, "renkow": lambda b: RenkoBuilder(b, True), "kagi": KagiBuilder}[kind](p)
+            bd = {"time": TimeBuilder, "tick": TickBuilder, "renko": RenkoBuilder, "renkow": lambda b: RenkoBuilder(b, True, wm), "kagi": KagiBuilder}[kind](p)
             bd.lock = threading.Lock()
             BUILDERS[key] = bd
             if len(BUILDERS) > 24:                     # forget the oldest charts
@@ -1385,14 +1390,14 @@ def symbol_point(sym):
     return _POINTS[sym]
 
 
-def get_bars(sym, kind, p, since, wick=False):
+def get_bars(sym, kind, p, since, wick=False, wm=0.0):
     if kind == "time":
         sec = float(p)
         if sec >= 60 and sec % 60 == 0:
             return rate_bars(sym, int(sec), since), {}
         bd = builder_for(sym, "time", sec)
     else:
-        bd = builder_for(sym, "renkow" if kind == "renko" and wick else kind, float(p) if kind in ("renko", "kagi") else int(p))
+        bd = builder_for(sym, "renkow" if kind == "renko" and wick else kind, float(p) if kind in ("renko", "kagi") else int(p), wm)
     rows = bd.rows
     if since is not None:
         lo, hi = 0, len(rows)                          # rows are sorted by id: binary search
@@ -1507,7 +1512,7 @@ def make_handler(default_sym):
                     if not p > 0:
                         return self.js({"error": "interval must be above zero"}, 400)
                     since = q.get("since")
-                    rows, extra = get_bars(sym, kind, p, float(since) if since is not None else None, q.get("wick") == "1")
+                    rows, extra = get_bars(sym, kind, p, float(since) if since is not None else None, q.get("wick") == "1", float(q.get("wm", "0") or 0))
                     hrs = float(q.get("hours", "0") or 0)
                     if since is None and hrs > 0 and kind == "time" and p < 60 and rows:
                         cut = rows[-1][0] - hrs * 3600        # second charts: only the newest N hours

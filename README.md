@@ -281,3 +281,5 @@ On a Renko chart a **Wicks** tick box appears next to the brick size. With it on
 ## Renko / Kagi: more history, pivots always there
 - **History:** ticks are kept for 3 days, so Renko / Kagi used to start there. Older history (up to 60 days) is now built from MT5 1 minute bars (each bar becomes open, low, high, close, or open, high, low, close for a down bar), so the older bricks are an approximation and the recent ones are exact. Up to 150,000 bricks are sent (small bricks make many).
 - **Pivot points** on Renko, Kagi, tick and second charts are now calculated from the real 1 minute candles (1 hour candles for periods of 4h or more), traditional formula, so they show whatever the brick size and however little the bricks cover.
+
+**Renko wick filter:** next to Wicks there is a **% min** box (default 35): wicks shorter than that part of the brick size are hidden, so only real rejections show. 0 shows every wick; 100 shows only wicks as long as a whole brick. Press Enter after typing.
