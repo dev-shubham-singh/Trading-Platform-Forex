@@ -429,8 +429,13 @@
   <div id="alp_list" style="margin-top:4px"></div>
   <div class="th" style="margin:8px 0 4px">Pivot touch alerts (many symbols, any pivot period)</div>
   <div style="color:var(--muted);line-height:1.5;margin-bottom:4px">Watched in the background for every symbol you list: you get a picture when price touches (or runs through) one of the pivot levels you tick. Add several symbols and several pivot periods at once.</div>
-  <div style="display:flex;gap:6px;align-items:center;margin:3px 0"><input id="alz_sym" placeholder="symbols: BTCUSDm, USOILm, NAS100m, XAUUSDm" style="flex:1" title="One or more symbols separated by commas"></div>
-  <div style="display:flex;gap:6px;align-items:center;margin:3px 0"><input id="alz_per" placeholder="pivot periods: 15m, 1h, 4h, 1d" style="flex:1" title="One or more pivot periods separated by commas: each symbol is watched on each period"><select id="alz_type" title="Pivot formula"></select></div>
+  <div style="margin:3px 0"><b>1. Symbols</b> <span id="alz_symsum" style="color:var(--muted)">none ticked</span></div>
+  <input id="alz_find" placeholder="search symbols, e.g. btc, oil, nas, xau" style="width:100%;box-sizing:border-box">
+  <div id="alz_symlist" style="max-height:120px;overflow:auto;border:1px solid var(--border,#444);border-radius:4px;padding:3px 6px;margin:3px 0;display:flex;flex-wrap:wrap;gap:2px 10px"></div>
+  <div style="margin:3px 0"><b>2. Pivot period</b> <span id="alz_persum" style="color:var(--muted)">none ticked</span></div>
+  <div id="alz_perlist" style="display:flex;flex-wrap:wrap;gap:2px 10px;margin:3px 0"></div>
+  <div style="display:flex;gap:6px;align-items:center;margin:3px 0"><input id="alz_per" placeholder="other period, e.g. 90m, 6h" style="flex:1" title="Any other pivot period"><select id="alz_type" title="Pivot formula"></select></div>
+  <div style="color:var(--muted);margin:2px 0"><b>3.</b> Levels below, then press + Add. Different symbol/period/levels? Change the ticks and press + Add again: every press adds its own rules and keeps the earlier ones.</div>
   <div id="alz_lv" style="display:flex;flex-wrap:wrap;gap:2px 8px;margin:4px 0;line-height:1.7"></div>
   <div style="display:flex;gap:6px;align-items:center;margin:3px 0">Touch = within <input id="alz_tol" type="number" step="any" min="0" value="0.03" style="width:64px"><select id="alz_unit"><option value="pct">% of the level</option><option value="abs">price units</option></select></div>
   <div style="display:flex;gap:6px;align-items:center;margin:3px 0"><select id="alz_rep"><option value="once">each level once per period</option><option value="again">again each time price comes back</option></select><input id="alz_shot" placeholder="picture: 1m" value="1m" style="width:70px" title="Timeframe of the candles in the picture, e.g. 1m, 5m, 1h"></div>
@@ -4260,7 +4265,7 @@ $('albtn').onclick = async e => {
   e.stopPropagation(); const p = $('alpop');
   if (p.style.display === 'block') { p.style.display = 'none'; return; }
   const r = $('albtn').getBoundingClientRect(); p.style.left = Math.max(8, Math.min(r.left, innerWidth - 400)) + 'px'; p.style.top = (r.bottom + 6) + 'px';
-  p.style.display = 'block'; if (!$('alp_sym').value) $('alp_sym').value = symbol; $('al_price_in').value = status && status.bid != null ? fmt(status.bid) : ''; alUI(); await tgStatus();
+  p.style.display = 'block'; if (!alzSelSym.size && !$('alz_find').value) alzFill(); if (!$('alp_sym').value) $('alp_sym').value = symbol; $('al_price_in').value = status && status.bid != null ? fmt(status.bid) : ''; alUI(); await tgStatus();
 };
 document.addEventListener('mousedown', e => { if (!$('alpop').contains(e.target) && !$('albtn').contains(e.target)) $('alpop').style.display = 'none'; });
 const alMsg = t => { $('al_msg').textContent = t || ''; };
@@ -4306,14 +4311,27 @@ $('alp_list').onclick = e => {
   $('alz_lv').innerHTML = ['R4', 'R3', 'R2', 'R1', 'P', 'S1', 'S2', 'S3', 'S4'].map(n => `<label style="display:inline-flex;gap:3px;align-items:center;cursor:pointer"><input type="checkbox" class="alz_lvc" value="${n}" ${['R1', 'R2', 'S1', 'S2'].includes(n) ? 'checked' : ''}>${n}</label>`).join('') +
     `<span style="color:var(--muted)">&nbsp;more:</span><input id="alz_more" placeholder="R5, S6..." style="width:78px" title="Other levels, up to R8 / S8, separated by commas">`;
 }
+const alzSelSym = new Set(), alzSelPer = new Set();
+const ALZ_PERS = ['5m', '15m', '30m', '1h', '2h', '3h', '4h', '1d'];
+function alzFill() {
+  const q = $('alz_find').value.trim().toLowerCase(), all = (symbols || []).map(x => typeof x === 'string' ? x : x.name).filter(Boolean);
+  const list = [...new Set([...alzSelSym, ...all])].filter(n => alzSelSym.has(n) || !q || n.toLowerCase().includes(q)).slice(0, 150);
+  $('alz_symlist').innerHTML = list.length ? list.map(n => `<label style="display:inline-flex;gap:3px;align-items:center;cursor:pointer"><input type="checkbox" class="alz_sc" value="${n}" ${alzSelSym.has(n) ? 'checked' : ''}>${n}</label>`).join('') : '<span style="color:var(--muted)">No symbols loaded yet (open the symbol list once) or none match.</span>';
+  $('alz_perlist').innerHTML = ALZ_PERS.map(p => `<label style="display:inline-flex;gap:3px;align-items:center;cursor:pointer"><input type="checkbox" class="alz_pc" value="${p}" ${alzSelPer.has(p) ? 'checked' : ''}>${p}</label>`).join('');
+  $('alz_symsum').textContent = alzSelSym.size ? [...alzSelSym].join(', ') : 'none ticked';
+  $('alz_persum').textContent = alzSelPer.size ? [...alzSelPer].join(', ') : 'none ticked';
+}
+$('alz_find').oninput = alzFill;
+$('alz_symlist').onchange = e => { const c = e.target.closest('.alz_sc'); if (c) { c.checked ? alzSelSym.add(c.value) : alzSelSym.delete(c.value); $('alz_symsum').textContent = alzSelSym.size ? [...alzSelSym].join(', ') : 'none ticked'; } };
+$('alz_perlist').onchange = e => { const c = e.target.closest('.alz_pc'); if (c) { c.checked ? alzSelPer.add(c.value) : alzSelPer.delete(c.value); $('alz_persum').textContent = alzSelPer.size ? [...alzSelPer].join(', ') : 'none ticked'; } };
 $('alz_add').onclick = async () => {
-  const syms = [...new Set($('alz_sym').value.split(',').map(x => x.trim()).filter(Boolean).map(alzResolve))];
-  const pers = [...new Set($('alz_per').value.split(',').map(x => x.trim()).filter(Boolean))];
+  const syms = [...alzSelSym];
+  const pers = [...new Set([...alzSelPer, ...$('alz_per').value.split(',').map(x => x.trim()).filter(Boolean)])];
   const lv = [...document.querySelectorAll('.alz_lvc:checked')].map(x => x.value);
   $('alz_more').value.split(',').map(x => x.trim().toUpperCase()).filter(Boolean).forEach(n => { if (/^[RS][1-8]$/.test(n) && !lv.includes(n)) lv.push(n); });
   const tol = Number($('alz_tol').value), msg = t => { $('alz_msg').textContent = t; };
-  if (!syms.length) return msg('Type one or more symbols.');
-  if (!pers.length) return msg('Type one or more pivot periods, e.g. 1h, 4h.');
+  if (!syms.length) return msg('Tick one or more symbols.');
+  if (!pers.length) return msg('Tick one or more pivot periods.');
   const bad = pers.find(t => { const v = parseIv(t); return !v || v.kind !== 'time' || v.n < 60; }); if (bad) return msg(`"${bad}" is not a pivot period (use 15m, 1h, 4h, 1d ...).`);
   if (!lv.length) return msg('Tick at least one level.');
   if (!(tol >= 0)) return msg('Type the touch distance as a number (0 = only when price crosses the level).');
@@ -4326,6 +4344,7 @@ $('alz_add').onclick = async () => {
     const rule = { id: String(Date.now()) + Math.floor(Math.random() * 999), sym: sy, per, ptype: $('alz_type').value, levels, tol, unit: $('alz_unit').value, rep: $('alz_rep').value, shot: ($('alz_shot').value.trim() || '1m'), on: true };
     if (!ALZ.some(a => a.sym === sy && a.per === per && a.ptype === rule.ptype && a.levels.join() === levels.join())) { ALZ.push(rule); n++; }
   }));
+  $('alz_per').value = ''; alzSelSym.clear(); alzSelPer.clear(); alzFill();
   alzSave(); msg(`Watching ${n} new rule${n === 1 ? '' : 's'} (${okSyms.length} symbol${okSyms.length === 1 ? '' : 's'} x ${pers.length} period${pers.length === 1 ? '' : 's'}).` + (notFound.length ? ` Not found: ${notFound.join(', ')}.` : ''));
   alzRun();
 };
