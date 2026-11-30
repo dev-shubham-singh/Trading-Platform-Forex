@@ -3006,6 +3006,7 @@ function renderPanel() {
        `<label title="ATR length">ATR <input type="number" data-k="atrLen" min="1" max="500" step="1" value="${ind.atrLen}" style="width:50px"></label>` +
        `<label title="Brick size = ATR x this. Raise it for fewer, bigger bricks">x <input type="number" data-k="atrMult" min="0.05" max="50" step="0.05" value="${ind.atrMult}" style="width:56px"></label>` +
        `<label title="The candles the ATR is measured on: chart = the candles you are looking at, or a length like 15m / 1h to measure it on bigger candles">on <input type="text" data-k="atrIv" value="${ind.atrIv}" style="width:52px;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:4px;padding:3px 5px"></label>`) +
+      (ind.mode !== 'manual' ? `<label title="Keeps the brick size fixed once it is worked out, so it does not change with every new candle. Untick for a live size."><input type="checkbox" data-k="lock" ${ind.lock !== false ? 'checked' : ''}> Lock size${ind.lock !== false && ind.fzBox ? ' (' + fmt(ind.fzBox) + ')' : ''}</label>` + (ind.lock !== false ? `<button class="rkre" title="Work the brick size out again from the candles loaded now">Recalc</button>` : '') : '') +
       `<label title="Show the brick wicks"><input type="checkbox" data-k="wicks" ${ind.wicks !== false ? 'checked' : ''}> Wicks</label>` +
       `<label title="A wick is drawn only when it is at least this percent of the brick size (70 to 90 = only the long ones)">min <input type="number" data-k="wm" min="0" max="300" step="5" value="${ind.wm}" style="width:52px">%</label>` +
       `<label title="Thickness of the wick line">Wick width <input type="number" data-k="wW" min="1" max="6" step="1" value="${ind.wW}" style="width:44px"></label>` +
@@ -3305,7 +3306,7 @@ function renderPanel() {
           else if (el.type === 'color' || k === 'mode') ind[k] = el.value;
           else if (k === 'atrIv') { const t = el.value.trim().toLowerCase(), iv = t === 'chart' ? 1 : parseIv(t); const ok = t === 'chart' || (iv && iv.kind === 'time'); el.style.borderColor = ok ? '' : 'var(--down)'; if (!ok) return; ind.atrIv = t === 'chart' ? 'chart' : iv.label; }
           else { const v = Number(el.value); if (!(v > 0 || ((k === 'wm' || k === 'box') && v === 0))) return; ind[k] = v; }
-          if (k === 'mode') { saveInds(); renderPanel(); }
+          if (k === 'mode' || k === 'lock') { if (k === 'lock') ind.fzKey = ''; saveInds(); renderPanel(); }
           bump(); saveInds(); legend(null); return;
         }
         if (ind.type === 'cpiv') {
@@ -4996,11 +4997,15 @@ function rkoAtr(ind) {
   for (let i = 1; i < rows.length; i++) { const tr = Math.max(rows[i][2] - rows[i][3], Math.abs(rows[i][2] - rows[i - 1][4]), Math.abs(rows[i][3] - rows[i - 1][4])), L = Math.min(ind.atrLen, i); a = a ? (a * (L - 1) + tr) / L : tr; }
   return a;
 }
+document.addEventListener('click', e => {
+  const b = e.target.closest && e.target.closest('.rkre'); if (!b) return;
+  inds.filter(i => i.type === 'rko').forEach(i => { i.fzKey = ''; }); saveInds(); bump(); renderPanel();
+});
 function rkoCalc(ind) {
   const n = raw.length;
   if (kind !== 'time') return { warn: 'use a time chart (candles) for the overlay', br: [], box: 0, avg: 0 };
   if (n < 5) return { warn: '', br: [], box: 0, avg: 0 };
-  const L = raw[n - 1], key = [n, L[2], L[3], L[4], tf, ind.mode, ind.box, ind.atrLen, ind.atrMult, ind.atrIv, ind.cpb, ind.wicks !== false ? ind.wm : 'x'].join('|');
+  const L = raw[n - 1], key = [n, L[2], L[3], L[4], tf, ind.mode, ind.box, ind.atrLen, ind.atrMult, ind.atrIv, ind.cpb, ind.lock, ind.fzKey, ind.wicks !== false ? ind.wm : 'x'].join('|');
   if (RKC[ind.id] && RKC[ind.id].key === key) return RKC[ind.id].val;
   const wm = ind.wicks !== false ? ind.wm / 100 : 1e9;
   let box = 0;
@@ -5015,6 +5020,11 @@ function rkoCalc(ind) {
     }
     box = Math.sqrt(lo * hi);
   } else box = rkoAtr(ind) * ind.atrMult;
+  if (ind.mode !== 'manual' && ind.lock !== false && box > 0) {          // size locked: worked out once, then kept (no change with every candle)
+    const fk = [symbol, tf, ind.mode, ind.atrLen, ind.atrMult, ind.atrIv, ind.cpb].join('|');
+    if (ind.fzKey === fk && ind.fzBox > 0) box = ind.fzBox;
+    else { box = +box.toPrecision(3); ind.fzKey = fk; ind.fzBox = box; setTimeout(() => { saveInds(); renderPanel(); }, 0); }
+  }
   if (!(box > 0)) return { warn: ind.mode === 'manual' ? 'type a brick size' : 'no size could be worked out yet', br: [], box: 0, avg: 0 };
   const br = rkoBuild(box, wm);
   const val = { warn: '', br, box, avg: br.length ? n / br.length : 0 };

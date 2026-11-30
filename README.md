@@ -299,3 +299,6 @@ Renko overlay wicks are drawn as a solid, thick line (2 px by default) with a th
 
 Alerts panel > **Pivot touch alerts**. Type several symbols (`BTCUSDm, USOILm, NAS100m, XAUUSDm`) and several pivot periods (`15m, 1h, 4h, 1d`): one rule is made for every symbol x period. Tick the levels to watch (R1, R2, S1, S2 by default; P, R3-S4 and up to R8/S8 in "more"), pick the pivot formula, the touch distance (% of the level or price units; 0 = only when price crosses it) and whether a level alerts once per period or again each time price returns.
 Levels use the symbol's own candles (1 minute, or 1 hour for periods of 4h+), so they match the chart's pivots. When price touches or runs through the ticked levels you get one Telegram message (several levels touched together are one message) with a picture: candles of the timeframe you chose (default 1m), all watched levels, the touched ones bold. Active hours (IST) apply. The chart page must stay open.
+
+### Renko overlay: locked brick size
+For ATR and "candles per brick" modes the brick size is worked out once and kept (3 significant digits), so the bricks no longer change with every new candle. Untick **Lock size** for a live size; **Recalc** works it out again from the candles loaded now. It is recalculated by itself when the symbol, timeframe, ATR length/multiplier or ATR candles change.
