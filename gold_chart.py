@@ -47,6 +47,14 @@ PORT = 8765
 POLL_SEC = 0.25          # how often new ticks are pulled from MT5
 MAX_BARS_SENT = 60000    # newest bars sent to the browser for tick-built charts
 MAX_RENKO_SENT = 150000  # Renko / Kagi send more: every brick of the history (small bricks make a lot of them)
+KEEP_ROWS = 160000       # rows a builder keeps in memory (a bit more than the most that is ever sent); older ones are dropped
+FEED_CHUNK = 250000      # ticks fed to a builder at a time: keeps the temporary memory small
+
+
+def trim_rows(rows, keep=KEEP_ROWS):
+    """Drop the oldest rows once a builder holds far more than anything the chart can use (tiny Renko boxes make millions)."""
+    if len(rows) > keep + keep // 2:
+        del rows[:len(rows) - keep]
 ALLOW_TRADING = True     # False = the chart can never send orders (Buy / Sell panel only shows the plan)
 ORDER_DEVIATION = 20     # minimum slippage allowed for market orders, in points
 SLIPPAGE_SPREADS = 1     # ...or this many times the current spread, whichever is larger (avoids requotes on gold)
@@ -238,6 +246,7 @@ class TimeBuilder:
                 r[2] = max(r[2], h); r[3] = min(r[3], l); r[4] = c; r[6] += int(v)
             elif not r or sec > r[0]:
                 self.rows.append([sec, o, h, l, c, sec, int(v)])
+        trim_rows(self.rows)
 
 
 class TickBuilder:
@@ -261,6 +270,7 @@ class TickBuilder:
                 r[2] = max(r[2], h); r[3] = min(r[3], l); r[4] = c; r[6] += int(v)
             else:
                 self.rows.append([cid, o, h, l, c, int(t0) / 1000, int(v)])
+        trim_rows(self.rows)
         self.cnt = (self.done + len(t)) % self.n or self.n
 
 
@@ -273,13 +283,18 @@ class RenkoBuilder:
         self.wick, self.lo, self.hi, self.wmin = bool(wick), None, None, float(wmin)      # wmin: smallest wick shown, as a part of the brick
         self.anchor, self.dir = None, 0                # anchor = close of the last brick
         self.pend = 0                                  # ticks since the last brick (its volume)
+        self.nid = 0                                   # bricks made so far (ids keep counting when old rows are dropped)
 
     def feed(self, t, b):
         box = self.box
         rows = self.rows
+        b = b.tolist() if hasattr(b, "tolist") else b
+        t = t.tolist() if hasattr(t, "tolist") else t
         for i in range(len(b)):
             p = b[i]
             self.pend += 1
+            if len(rows) > KEEP_ROWS * 2:
+                trim_rows(rows)
             if self.anchor is None:
                 self.anchor = round(p / box) * box
                 self.lo = self.hi = p
@@ -292,13 +307,15 @@ class RenkoBuilder:
             if p >= a + box and self.dir >= 0 or (self.dir < 0 and p >= a + 2 * box):
                 start = a if self.dir >= 0 else a + box
                 while p >= start + box:
-                    rows.append([len(rows) + 1, start, start + box, start, start + box, int(t[i]) / 1000, 0])
+                    self.nid += 1
+                    rows.append([self.nid, start, start + box, start, start + box, int(t[i]) / 1000, 0])
                     start += box
                 self.anchor, self.dir = start, 1
             elif p <= a - box and self.dir <= 0 or (self.dir > 0 and p <= a - 2 * box):
                 start = a if self.dir <= 0 else a - box
                 while p <= start - box:
-                    rows.append([len(rows) + 1, start, start, start - box, start - box, int(t[i]) / 1000, 0])
+                    self.nid += 1
+                    rows.append([self.nid, start, start, start - box, start - box, int(t[i]) / 1000, 0])
                     start -= box
                 self.anchor, self.dir = start, -1
             if len(rows) > n0:
@@ -324,10 +341,12 @@ class KagiBuilder:
 
     def __init__(self, rev):
         self.rev, self.rows, self.done = float(rev), [], 0
-        self.dir, self.base = 0, None
+        self.dir, self.base, self.nid = 0, None, 0
 
     def feed(self, t, b):
         rev, rows = self.rev, self.rows
+        b = b.tolist() if hasattr(b, "tolist") else b
+        t = t.tolist() if hasattr(t, "tolist") else t
         for i in range(len(b)):
             p = b[i]
             ts = int(t[i]) / 1000
@@ -337,21 +356,24 @@ class KagiBuilder:
             if not rows:
                 if abs(p - self.base) >= rev:
                     self.dir = 1 if p > self.base else -1
-                    rows.append([1, self.base, max(p, self.base), min(p, self.base), p, ts, 1])
+                    self.nid += 1
+                    rows.append([self.nid, self.base, max(p, self.base), min(p, self.base), p, ts, 1])
                 continue
+            if len(rows) > KEEP_ROWS * 2:
+                trim_rows(rows)
             r = rows[-1]
             if self.dir > 0:
                 if p > r[4]:
                     r[4] = r[2] = p; r[6] += 1
                 elif r[4] - p >= rev:
-                    rows.append([len(rows) + 1, r[4], r[4], p, p, ts, 1]); self.dir = -1
+                    self.nid += 1; rows.append([self.nid, r[4], r[4], p, p, ts, 1]); self.dir = -1
                 else:
                     r[6] += 1
             else:
                 if p < r[4]:
                     r[4] = r[3] = p; r[6] += 1
                 elif p - r[4] >= rev:
-                    rows.append([len(rows) + 1, r[4], p, r[4], p, ts, 1]); self.dir = 1
+                    self.nid += 1; rows.append([self.nid, r[4], p, r[4], p, ts, 1]); self.dir = 1
                 else:
                     r[6] += 1
 
@@ -367,20 +389,27 @@ def builder_for(sym, kind, p, wm=0.0):
             bd = {"time": TimeBuilder, "tick": TickBuilder, "renko": RenkoBuilder, "renkow": lambda b: RenkoBuilder(b, True, wm), "kagi": KagiBuilder}[kind](p)
             bd.lock = threading.Lock()
             BUILDERS[key] = bd
-            if len(BUILDERS) > 24:                     # forget the oldest charts
+            if len(BUILDERS) > 10:                     # forget the oldest charts
                 BUILDERS.pop(next(iter(BUILDERS)))
+        bd.last = time.time()
+        if len(BUILDERS) > 3:                          # charts nobody has asked for in 10 minutes give their memory back
+            for k in [k for k, v in BUILDERS.items() if v is not bd and time.time() - getattr(v, "last", 0) > 600]:
+                BUILDERS.pop(k, None)
     st = store_for(sym)
     with bd.lock:
         if kind in ("renko", "renkow", "kagi") and not getattr(bd, "seeded", False):
             bd.seeded = True                          # older history for Renko / Kagi: 1 minute bars turned into ticks
             try:
                 t0, b0 = synth_ticks(sym, st)
-                if len(t0):
-                    bd.feed(t0, b0)
+                for i in range(0, len(t0), FEED_CHUNK):
+                    bd.feed(t0[i:i + FEED_CHUNK], b0[i:i + FEED_CHUNK])
             except Exception as e:
                 print("synth_ticks:", e)
         t, b, n = st.view(bd.done)
-        bd.feed(t, b)
+        for i in range(0, len(t), FEED_CHUNK):
+            bd.feed(t[i:i + FEED_CHUNK], b[i:i + FEED_CHUNK])
+            if i + FEED_CHUNK < len(t):
+                bd.done += FEED_CHUNK                  # the tick candles number their ticks from here
         bd.done = n
     return bd
 
