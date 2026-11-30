@@ -1268,6 +1268,26 @@ function fillPivots(ind, from) {
 function refreshPivots() {
   inds.filter(i => i.type === 'pivot' || i.type === 'pdhl').forEach(ind => { computePivots(ind); fillPivots(ind, 0); });
 }
+/* Safety net: after a timeframe / symbol change the levels can be missing for a moment (data still loading, a slow or failed
+   request for the minute candles, a redraw that came before the candles). Every 2 seconds, any pivot indicator that should show
+   lines but has none, or is still waiting for its data, is calculated and drawn again - no page refresh needed. */
+const PIVTRY = { k: '', n: 0 };
+setInterval(() => {
+  try {
+    if (!raw.length || document.hidden) return;
+    let need = false;
+    inds.forEach(i => {
+      if (i.type !== 'pivot' && i.type !== 'pdhl') return;
+      if (!i.series || !i.series.length) return;
+      const waiting = /^loading pivot data|^pivot data:/.test(i.pivWarn || '');
+      const empty = !i.pivWarn && i.piv && i.piv.length && !i.series.some(x => x.data().length);
+      const nopiv = !i.pivWarn && (!i.piv || !i.piv.length) && i.visible !== false && i.type === 'pivot';
+      if (nopiv) { const k = symbol + tf + raw.length + i.iv; if (PIVTRY.k !== k) { PIVTRY.k = k; PIVTRY.n = 0; } if (PIVTRY.n++ < 3) need = true; }
+      else if (waiting || empty) need = true;
+    });
+    if (need) { refreshPivots(); bump(); legend(null); }
+  } catch (e) { /* try again next time */ }
+}, 2000);
 function tailPivots(first) {                // live: extend the lines to new bars, redraw fully at a new period
   inds.filter(i => i.type === 'pivot' || i.type === 'pdhl').forEach(ind => {
     computePivots(ind);
