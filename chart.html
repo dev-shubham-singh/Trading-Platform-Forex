@@ -427,6 +427,15 @@
   <div style="display:flex;gap:6px;align-items:center;margin:3px 0"><input id="alp_sym" placeholder="symbol" style="width:110px"><input id="alp_tf" placeholder="6m, 15m, 1h" style="flex:1" title="One or more timeframes separated by commas, e.g. 6m, 15m, 1h"></div>
   <div style="display:flex;gap:6px;align-items:center;margin:3px 0"><select id="alp_ha"><option value="ha">Heikin Ashi candles</option><option value="real">Normal candles</option></select><button class="tool" id="alp_add">+ Add</button></div>
   <div id="alp_list" style="margin-top:4px"></div>
+  <div class="th" style="margin:8px 0 4px">Pivot touch alerts (many symbols, any pivot period)</div>
+  <div style="color:var(--muted);line-height:1.5;margin-bottom:4px">Watched in the background for every symbol you list: you get a picture when price touches (or runs through) one of the pivot levels you tick. Add several symbols and several pivot periods at once.</div>
+  <div style="display:flex;gap:6px;align-items:center;margin:3px 0"><input id="alz_sym" placeholder="symbols: BTCUSDm, USOILm, NAS100m, XAUUSDm" style="flex:1" title="One or more symbols separated by commas"></div>
+  <div style="display:flex;gap:6px;align-items:center;margin:3px 0"><input id="alz_per" placeholder="pivot periods: 15m, 1h, 4h, 1d" style="flex:1" title="One or more pivot periods separated by commas: each symbol is watched on each period"><select id="alz_type" title="Pivot formula"></select></div>
+  <div id="alz_lv" style="display:flex;flex-wrap:wrap;gap:2px 8px;margin:4px 0;line-height:1.7"></div>
+  <div style="display:flex;gap:6px;align-items:center;margin:3px 0">Touch = within <input id="alz_tol" type="number" step="any" min="0" value="0.03" style="width:64px"><select id="alz_unit"><option value="pct">% of the level</option><option value="abs">price units</option></select></div>
+  <div style="display:flex;gap:6px;align-items:center;margin:3px 0"><select id="alz_rep"><option value="once">each level once per period</option><option value="again">again each time price comes back</option></select><input id="alz_shot" placeholder="picture: 1m" value="1m" style="width:70px" title="Timeframe of the candles in the picture, e.g. 1m, 5m, 1h"></div>
+  <div style="display:flex;gap:6px;align-items:center;margin:3px 0"><button class="tool" id="alz_add">+ Add</button><span id="alz_msg" style="color:var(--muted)"></span></div>
+  <div id="alz_list" style="margin-top:4px"></div>
   <div class="th" style="margin:8px 0 4px">Last alerts</div>
   <div id="al_log"></div>
   <div style="color:var(--muted);margin-top:8px;line-height:1.5">Alerts are checked by this chart page, so keep it open (a minimised window is fine). Each price alert fires once, then switches itself off.</div>
@@ -4096,6 +4105,124 @@ function alFireImg(text, img) {                              // like alFire but 
 }
 ticker(() => { ALP.forEach(r => { if (r.on) alpRun(r); }); }, 6000);
 
+/* ---------------- Pivot touch alerts ----------------
+   Rules: symbol + pivot period + the levels to watch. Levels come from the symbol's real candles (1 minute, or 1 hour for periods of 4h
+   or more) with the chosen pivot formula, so they match the pivots on the chart. Price is polled every few seconds for every symbol
+   in an active rule. A level counts as touched when price comes within the tolerance or crosses it between two looks. */
+let ALZ = store.get('gc_alz', []);
+const ALZFIRED = store.get('gc_alzfired', {});
+const alzState = {}, ZPIV = {}, ZQ = {}, ZMEMO = {};
+const alzSave = () => { store.set('gc_alz', ALZ); store.set('gc_alzfired', ALZFIRED); alUI(); };
+const zFmt = v => String(+Number(v).toPrecision(8));
+async function zQuote(sym) {
+  const q = ZQ[sym] || (ZQ[sym] = { status: null, at: 0, busy: false, err: '' });
+  if (q.busy) return q; q.busy = true;
+  try {
+    const j = await fetchJ(`/api/bars?symbol=${encodeURIComponent(sym)}&kind=time&p=60&since=9999999999`, 15000);
+    if (j.error) q.err = String(j.error).slice(0, 80); else { q.err = ''; q.status = j.status; q.at = Date.now(); }
+  } catch (e) { q.err = 'no answer from the server'; }
+  q.busy = false; return q;
+}
+async function zPivRows(sym, T) {
+  const base = T >= 14400 ? 3600 : 60, key = sym + '|' + base, e = ZPIV[key] || (ZPIV[key] = { rows: null, at: 0, busy: false, err: '', ver: 0 });
+  if (e.busy || Date.now() - e.at < (e.rows ? 30000 : 8000)) return e;
+  e.busy = true; e.at = Date.now();
+  try {
+    const j = await fetchJ(`/api/bars?symbol=${encodeURIComponent(sym)}&kind=time&p=${base}` + (e.rows && e.rows.length ? `&since=${e.rows[e.rows.length - 1][0]}` : ''), 60000);
+    if (j.error || !j.bars) e.err = String(j.error || 'no candles').slice(0, 80);
+    else {
+      e.err = ''; if (!e.rows) e.rows = [];
+      for (const c of j.bars) { const l = e.rows.length ? e.rows[e.rows.length - 1][0] : -1; if (c[0] === l) e.rows[e.rows.length - 1] = c; else if (c[0] > l) e.rows.push(c); }
+      if (e.rows.length > 30000) e.rows = e.rows.slice(-25000);
+      e.ver++;
+    }
+  } catch (x) { e.err = 'no answer from the server'; }
+  e.busy = false; return e;
+}
+function alzShot(rule, rows, lv, hits, price, title) {          // picture: candles of the chosen timeframe with the watched levels, the touched ones bold
+  const div = document.createElement('div'); div.style.cssText = 'position:fixed;left:-12000px;top:0;width:1000px;height:540px';
+  document.body.appendChild(div);
+  try {
+    if (!LightweightCharts.createChart) return null;
+    const c = LightweightCharts.createChart(div, {
+      width: 1000, height: 540, layout: { background: { type: 'solid', color: TH().bg }, textColor: TH().text, fontSize: 12 },
+      grid: { vertLines: { color: TH().grid }, horzLines: { color: TH().grid } }, rightPriceScale: { borderColor: TH().border },
+      timeScale: { borderColor: TH().border, timeVisible: true, secondsVisible: false, rightOffset: 4, barSpacing: 9,
+        tickMarkFormatter: (t, type) => { const d = new Date(disp(t) * 1000); return type === 2 ? `${d.getUTCDate()} ${MON[d.getUTCMonth()]}` : type === 0 ? String(d.getUTCFullYear()) : type === 1 ? MON[d.getUTCMonth()] : `${p2(d.getUTCHours())}:${p2(d.getUTCMinutes())}`; } },
+      localization: { timeFormatter: t => fullTime(t) },
+    });
+    const bars = rows.map(r => ({ time: r[0], open: r[1], high: r[2], low: r[3], close: r[4] })).slice(-110);
+    const s = c.addCandlestickSeries({ upColor: '#26a69a', downColor: '#ef5350', borderVisible: false, wickUpColor: '#26a69a', wickDownColor: '#ef5350', priceLineVisible: false });
+    s.setData(bars);
+    const lo = Math.min(...bars.map(b => b.low), price), hi = Math.max(...bars.map(b => b.high), price);
+    const span = hi - lo || 1, show = Object.entries(lv).filter(([n, v]) => hits.includes(n) || rule.levels.includes(n) || n === 'P').filter(([n, v]) => hits.includes(n) || (v > lo - span * 0.6 && v < hi + span * 0.6));
+    let mn = lo, mx = hi;
+    show.forEach(([n, v]) => { if (hits.includes(n)) { mn = Math.min(mn, v); mx = Math.max(mx, v); } });
+    s.applyOptions({ autoscaleInfoProvider: orig => { const r = orig(); const a = Math.min(mn, r ? r.priceRange.minValue : mn), b = Math.max(mx, r ? r.priceRange.maxValue : mx), pad = (b - a) * 0.08; return { priceRange: { minValue: a - pad, maxValue: b + pad } }; } });
+    show.forEach(([n, v]) => { const hit = hits.includes(n); s.createPriceLine({ price: v, color: hit ? '#ffd54f' : n === 'P' ? '#f7c948' : n[0] === 'R' ? '#ef5350' : '#26a69a', lineWidth: hit ? 3 : 1, lineStyle: hit ? 0 : 2, axisLabelVisible: true, title: n + (hit ? ' TOUCHED' : '') }); });
+    s.setMarkers([{ time: bars[bars.length - 1].time, position: 'aboveBar', color: '#ffd54f', shape: 'arrowDown', text: zFmt(price) }]);
+    c.timeScale().fitContent();
+    const shot = c.takeScreenshot(), w = shot.width, h = shot.height, out = document.createElement('canvas');
+    out.width = w; out.height = h; const x = out.getContext('2d'); x.drawImage(shot, 0, 0);
+    const k = w / 1000, fs = Math.round(13 * k);
+    x.font = `600 ${fs}px sans-serif`; x.fillStyle = 'rgba(0,0,0,.65)'; x.fillRect(0, 0, w, fs * 2.1);
+    x.fillStyle = '#fff'; x.textBaseline = 'middle'; x.fillText(title.slice(0, 150), 10 * k, fs * 1.05);
+    c.remove(); return out.toDataURL('image/png').split(',')[1];
+  } catch (e) { try { div.remove(); } catch (z) { /* nothing */ } return null; } finally { div.remove(); }
+}
+async function alzFire(rule, cur, m, hits, price, prev) {
+  const iv = parseIv(rule.shot || '1m'), sv = iv && iv.kind === 'time' ? iv : parseIv('1m');
+  let rows = null;
+  if (ALC.shot) { try { const j = await fetchJ(`/api/bars?symbol=${encodeURIComponent(rule.sym)}&kind=time&p=${sv.n}`, 30000); if (j.bars && j.bars.length) rows = j.bars; } catch (e) { /* alert goes without a picture */ } }
+  const names = hits.join(' + '), side = prev == null ? '' : prev < m[hits[0]] ? ' from below' : ' from above';
+  const title = `${rule.sym}  ${names} touched${side}  price ${zFmt(price)}  (${rule.per} ${PIVOT_TYPES[rule.ptype] || ''} pivots)`;
+  const img = rows ? alzShot(rule, rows, m, hits, price, title) : null;
+  const lvl = ['R3', 'R2', 'R1', 'P', 'S1', 'S2', 'S3'].filter(n => m[n] != null).map(n => `${n} ${zFmt(m[n])}`).join('  ');
+  alFireImg(`📍 Pivot touch: ${rule.sym}  ${names}${side}\nPrice ${zFmt(price)}  |  ${rule.per} ${PIVOT_TYPES[rule.ptype] || ''} pivots\n${hits.map(n => `${n} = ${zFmt(m[n])}`).join('  ')}\n${lvl}`, img);
+}
+async function alzCheck(r) {
+  const st = alzState[r.id] || (alzState[r.id] = { prev: null, first: true, msg: '' });
+  const iv = parseIv(r.per); if (!iv || iv.kind !== 'time') { st.msg = 'pivot period must be a time like 1h'; return; }
+  const q = ZQ[r.sym]; if (!q || !q.status || q.status.bid == null) { st.msg = q && q.err ? q.err : 'waiting for a price'; return; }
+  const e = await zPivRows(r.sym, iv.n); if (!e.rows || e.rows.length < 3) { st.msg = e.err || 'loading candles...'; return; }
+  const mk = [e.ver, e.rows.length, iv.n, r.ptype].join('|'), key = r.id;
+  if (!ZMEMO[key] || ZMEMO[key].mk !== mk) { const per = pivotCalc(e.rows, iv.n, r.ptype, 8, anchor); ZMEMO[key] = { mk, per }; }
+  const per = ZMEMO[key].per, cur = per[per.length - 1];
+  if (!cur) { st.msg = 'not enough history for this pivot period'; return; }
+  st.msg = '';
+  const m = Object.fromEntries(cur.lv), price = q.status.bid, prev = st.prev, fired = ALZFIRED[r.id] || (ALZFIRED[r.id] = {});
+  const hits = []; let near = null, nd = Infinity;
+  for (const name of r.levels) {
+    const L = m[name]; if (L == null) continue;
+    const tol = r.unit === 'abs' ? r.tol : Math.abs(L) * r.tol / 100, d = Math.abs(price - L);
+    if (d < nd) { nd = d; near = `${name} ${zFmt(L)}`; }
+    const hit = d <= tol || (prev != null && (prev - L) * (price - L) < 0), k = cur.start + '|' + name;
+    if (hit) { if (!fired[k]) { fired[k] = Date.now(); if (!st.first) hits.push(name); } }
+    else if (r.rep === 'again' && fired[k] && d > tol * 3) delete fired[k];
+  }
+  st.prev = price; st.price = zFmt(price); st.near = near; st.first = false;
+  st.tip = ['R3', 'R2', 'R1', 'P', 'S1', 'S2', 'S3'].filter(n => m[n] != null).map(n => `${n} ${zFmt(m[n])}`).join('  ');
+  const cut = Date.now() - 3 * 86400000; for (const k in fired) if (fired[k] < cut) delete fired[k];
+  if (hits.length) { store.set('gc_alzfired', ALZFIRED); alzFire(r, cur, m, hits, price, prev); }
+}
+let alzBusy = false;
+async function alzRun() {
+  if (alzBusy) return; const act = ALZ.filter(r => r.on); if (!act.length) return;
+  alzBusy = true;
+  try {
+    if (!alWinOpen('price')) { act.forEach(r => { (alzState[r.id] || (alzState[r.id] = {})).msg = 'paused: outside your active hours'; (alzState[r.id]).prev = null; }); return; }
+    await Promise.all([...new Set(act.map(r => r.sym))].map(zQuote));
+    for (const r of act) { try { await alzCheck(r); } catch (e) { (alzState[r.id] || (alzState[r.id] = {})).msg = 'could not check: ' + (e.message || e); } }
+  } finally { alzBusy = false; if ($('alpop').style.display === 'block') alUI(); }
+}
+ticker(alzRun, 3000);
+function alzResolve(t) {                                     // BTCUSD -> BTCUSDm etc.: exact, then ignoring case, then a single symbol that starts with it
+  const all = (symbols || []).map(x => typeof x === 'string' ? x : x.name).filter(Boolean), u = t.toLowerCase();
+  if (all.includes(t)) return t;
+  const ci = all.find(x => x.toLowerCase() === u); if (ci) return ci;
+  const st = all.filter(x => x.toLowerCase().startsWith(u)); return st.length === 1 ? st[0] : t;
+}
+
 let alDrag = null;
 const alNear = (px, py) => { const r = chartEl.getBoundingClientRect(); if (tool !== 'cursor' || px - r.left >= paneW() || py - r.top > paneH()) return null;
   return ALS.find(a => a.on && a.sym === symbol && (y => y != null && Math.abs(y - (py - r.top)) <= 5)(series.priceToCoordinate(a.price))) || null; };
@@ -4126,6 +4253,7 @@ function alUI() {
   $('al_list').innerHTML = ALS.length ? ALS.map(a => `<div style="display:flex;gap:6px;align-items:center;margin:3px 0;opacity:${a.on ? 1 : .5}"><input type="checkbox" data-i="${a.id}" class="al_on" ${a.on ? 'checked' : ''} title="On / off"><b>${esc(a.sym)}</b><span>${a.dir === 'above' ? 'above' : 'below'} ${fmt(a.price)}</span><span style="color:var(--muted);flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(a.note || '')}</span><i class="al_x" data-i="${a.id}" style="cursor:pointer;font-style:normal" title="Delete">&#10005;</i></div>`).join('')
     : '<div style="color:var(--muted)">No price alerts yet. Right-click the price scale and choose "Add alert here", or use the box above.</div>';
   $('alp_list').innerHTML = ALP.length ? ALP.map(a => { const st = alpState[a.id] || {}; return `<div style="display:flex;gap:6px;align-items:center;margin:3px 0;opacity:${a.on ? 1 : .5}"><input type="checkbox" class="alp_on" data-i="${a.id}" ${a.on ? 'checked' : ''}><b>${esc(a.sym)}</b><span>${esc(a.tf)} ${a.ha !== false ? 'HA' : 'normal'} doji</span><span style="color:${st.msg ? '#ef5350' : 'var(--muted)'};flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${st.msg ? esc(st.msg) : st.lastT != null ? 'watching' : a.on ? 'starting...' : ''}</span><i class="alp_x" data-i="${a.id}" style="cursor:pointer;font-style:normal" title="Delete">&#10005;</i></div>`; }).join('') : '<div style="color:var(--muted)">No pattern alerts yet.</div>';
+  $('alz_list').innerHTML = ALZ.length ? ALZ.map(a => { const st = alzState[a.id] || {}; return `<div style="display:flex;gap:6px;align-items:center;margin:3px 0;opacity:${a.on ? 1 : .5}"><input type="checkbox" class="alz_on" data-i="${a.id}" ${a.on ? 'checked' : ''}><b>${esc(a.sym)}</b><span>${esc(a.per)} ${esc(a.levels.join(' '))}</span><span style="color:${st.msg ? '#ef5350' : 'var(--muted)'};flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(st.tip || '')}">${st.msg ? esc(st.msg) : st.price != null ? 'price ' + st.price + (st.near ? ' &middot; nearest ' + esc(st.near) : '') : a.on ? 'starting...' : ''}</span><i class="alz_x" data-i="${a.id}" style="cursor:pointer;font-style:normal" title="Delete">&#10005;</i></div>`; }).join('') : '<div style="color:var(--muted)">No pivot touch alerts yet.</div>';
   $('al_log').innerHTML = ALLOG.length ? ALLOG.slice(0, 6).map(l => `<div style="margin:2px 0"><span style="color:var(--muted)">${new Date(l.t).toLocaleTimeString()}</span> ${esc(l.text.slice(0, 70))} <span style="color:${l.res === 'sent' ? 'var(--up,#26a69a)' : '#ef5350'}">${esc(l.res)}</span></div>`).join('') : '<div style="color:var(--muted)">Nothing sent yet.</div>';
 }
 $('albtn').onclick = async e => {
@@ -4172,6 +4300,39 @@ $('alp_list').onclick = e => {
   const x = e.target.closest('.alp_x'), o = e.target.closest('.alp_on');
   if (x) { ALP = ALP.filter(a => a.id !== x.dataset.i); delete alpState[x.dataset.i]; alpSave(); }
   else if (o) { const a = ALP.find(q => q.id === o.dataset.i); if (a) { a.on = o.checked; if (!a.on) delete alpState[a.id]; alpSave(); } }
+};
+{
+  $('alz_type').innerHTML = Object.entries(PIVOT_TYPES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
+  $('alz_lv').innerHTML = ['R4', 'R3', 'R2', 'R1', 'P', 'S1', 'S2', 'S3', 'S4'].map(n => `<label style="display:inline-flex;gap:3px;align-items:center;cursor:pointer"><input type="checkbox" class="alz_lvc" value="${n}" ${['R1', 'R2', 'S1', 'S2'].includes(n) ? 'checked' : ''}>${n}</label>`).join('') +
+    `<span style="color:var(--muted)">&nbsp;more:</span><input id="alz_more" placeholder="R5, S6..." style="width:78px" title="Other levels, up to R8 / S8, separated by commas">`;
+}
+$('alz_add').onclick = async () => {
+  const syms = [...new Set($('alz_sym').value.split(',').map(x => x.trim()).filter(Boolean).map(alzResolve))];
+  const pers = [...new Set($('alz_per').value.split(',').map(x => x.trim()).filter(Boolean))];
+  const lv = [...document.querySelectorAll('.alz_lvc:checked')].map(x => x.value);
+  $('alz_more').value.split(',').map(x => x.trim().toUpperCase()).filter(Boolean).forEach(n => { if (/^[RS][1-8]$/.test(n) && !lv.includes(n)) lv.push(n); });
+  const tol = Number($('alz_tol').value), msg = t => { $('alz_msg').textContent = t; };
+  if (!syms.length) return msg('Type one or more symbols.');
+  if (!pers.length) return msg('Type one or more pivot periods, e.g. 1h, 4h.');
+  const bad = pers.find(t => { const v = parseIv(t); return !v || v.kind !== 'time' || v.n < 60; }); if (bad) return msg(`"${bad}" is not a pivot period (use 15m, 1h, 4h, 1d ...).`);
+  if (!lv.length) return msg('Tick at least one level.');
+  if (!(tol >= 0)) return msg('Type the touch distance as a number (0 = only when price crosses the level).');
+  msg('Checking the symbols...');
+  const okSyms = [], notFound = [];
+  for (const sy of syms) { try { const j = await fetchJ(`/api/bars?symbol=${encodeURIComponent(sy)}&kind=time&p=60&since=9999999999`, 15000); if (j.error) notFound.push(sy); else okSyms.push(sy); } catch (e) { notFound.push(sy); } }
+  let n = 0;
+  okSyms.forEach(sy => pers.forEach(p => {
+    const per = parseIv(p).label, levels = lv.slice().sort((a, b) => (b[0] === 'R' ? 1 : 0) - (a[0] === 'R' ? 1 : 0) || a.localeCompare(b));
+    const rule = { id: String(Date.now()) + Math.floor(Math.random() * 999), sym: sy, per, ptype: $('alz_type').value, levels, tol, unit: $('alz_unit').value, rep: $('alz_rep').value, shot: ($('alz_shot').value.trim() || '1m'), on: true };
+    if (!ALZ.some(a => a.sym === sy && a.per === per && a.ptype === rule.ptype && a.levels.join() === levels.join())) { ALZ.push(rule); n++; }
+  }));
+  alzSave(); msg(`Watching ${n} new rule${n === 1 ? '' : 's'} (${okSyms.length} symbol${okSyms.length === 1 ? '' : 's'} x ${pers.length} period${pers.length === 1 ? '' : 's'}).` + (notFound.length ? ` Not found: ${notFound.join(', ')}.` : ''));
+  alzRun();
+};
+$('alz_list').onclick = e => {
+  const x = e.target.closest('.alz_x'), o = e.target.closest('.alz_on');
+  if (x) { ALZ = ALZ.filter(a => a.id !== x.dataset.i); delete alzState[x.dataset.i]; delete ALZFIRED[x.dataset.i]; alzSave(); }
+  else if (o) { const a = ALZ.find(q => q.id === o.dataset.i); if (a) { a.on = o.checked; if (!a.on) { delete alzState[a.id]; } alzSave(); } }
 };
 setTimeout(tgStatus, 0);
 
