@@ -1063,7 +1063,123 @@ def gainers_job():
             GAINERS.update(status="error", msg=f"Could not work out the gainers: {e}")
 
 
+# ---------------- penny stocks: price under Rs 10 and market cap of at least Rs 50 crore ----------------
+PENNY_MAX_PRICE = 10.0         # Rs: last close below this
+PENNY_MIN_MCAP_CR = 50.0       # Rs crore: market capitalisation at least this
+PENNY_URLS = ["https://nsearchives.nseindia.com/archives/equities/bhavcopy/pr/PR{d}.zip",
+              "https://archives.nseindia.com/archives/equities/bhavcopy/pr/PR{d}.zip"]
+PENNY = {"status": "idle", "rows": [], "at": 0.0, "msg": "", "day": ""}
+PENNY_LOCK = threading.Lock()
+
+
+def _num(x):
+    try:
+        return float(str(x).replace(",", "").strip())
+    except ValueError:
+        return None
+
+
+def penny_parse(text):
+    """NSE's daily market-cap report (MCAPddmmyyyy.csv): symbol, series, close price, issue size, market cap in rupees.
+    Columns are found by their names so small changes in the layout do not matter. Returns [(symbol, series, close, mcap_cr), ...]."""
+    rows = list(csv.reader(io.StringIO(text)))
+    hi = next((i for i, r in enumerate(rows[:15]) if any("symbol" in c.lower() for c in r) and any("close" in c.lower() or "market cap" in c.lower() for c in r)), None)
+    if hi is None:
+        return []
+    head = [c.strip().lower() for c in rows[hi]]
+
+    def col(*keys, avoid=()):
+        for i, c in enumerate(head):
+            if all(k in c for k in keys) and not any(a in c for a in avoid):
+                return i
+        return None
+    cs, cser = col("symbol"), col("series")
+    cc = col("close") if col("close") is not None else col("price", avoid=("issue",))
+    cm = col("market cap") if col("market cap") is not None else col("mcap")
+    ci = col("issue size") if col("issue size") is not None else col("shares")
+    if cs is None or cc is None or (cm is None and ci is None):
+        return []
+    mcap_in_cr = cm is not None and ("cr" in head[cm])
+    out = []
+    for r in rows[hi + 1:]:
+        if len(r) <= max(i for i in (cs, cc, cm, ci) if i is not None):
+            continue
+        px = _num(r[cc])
+        mc = _num(r[cm]) if cm is not None else None
+        if mc is None and ci is not None and px is not None:
+            sh = _num(r[ci])
+            mc = px * sh if sh else None
+        if px is None or mc is None or px <= 0:
+            continue
+        out.append((r[cs].strip(), (r[cser].strip() if cser is not None else "EQ") or "EQ", px, mc if mcap_in_cr else mc / 1e7))
+    return out
+
+
+def penny_text():
+    """The newest market-cap report text: downloaded from NSE (last 10 days), or a copy you saved in fyers_symbols."""
+    import zipfile
+    SYM_DIR.mkdir(exist_ok=True)
+    today = now_ist().date()
+    last_err = ""
+    for back in range(0, 11):
+        d = today - timedelta(days=back)
+        if d.weekday() >= 5:
+            continue
+        for u in PENNY_URLS:
+            try:
+                req = urllib.request.Request(u.format(d=d.strftime("%d%m%y")), headers={
+                    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36", "Accept": "*/*"})
+                with urllib.request.urlopen(req, timeout=40) as r:
+                    data = r.read()
+                z = zipfile.ZipFile(io.BytesIO(data))
+                name = next((n for n in z.namelist() if "mcap" in n.lower()), None)
+                if name:
+                    txt = z.read(name).decode("utf-8", "replace")
+                    (SYM_DIR / "penny_mcap.csv").write_text(txt, encoding="utf-8")        # kept as the fall-back copy
+                    return txt, d.isoformat()
+                last_err = "no market-cap file inside NSE's daily zip"
+            except Exception as e:
+                last_err = str(e)
+    p = SYM_DIR / "penny_mcap.csv"
+    if p.exists():
+        return p.read_text(encoding="utf-8", errors="replace"), "saved copy " + datetime.fromtimestamp(p.stat().st_mtime).strftime("%d %b")
+    raise RuntimeError(last_err or "NSE did not answer")
+
+
+def penny_job():
+    try:
+        txt, day = penny_text()
+        got = penny_parse(txt)
+        if not got:
+            raise RuntimeError("the market-cap report has an unexpected layout")
+        out, seen = [], set()
+        for sym, ser, px, cr in got:
+            if px < PENNY_MAX_PRICE and cr >= PENNY_MIN_MCAP_CR:
+                n = f"NSE:{sym}-{ser}"
+                if n in SYMS and n not in seen:
+                    seen.add(n); out.append((cr, n, px))
+        out.sort(reverse=True)
+        with PENNY_LOCK:
+            PENNY.update(status="ready", rows=out, at=time.time(), msg="", day=day)
+    except Exception as e:
+        with PENNY_LOCK:
+            PENNY.update(status="error", msg=f"Could not get NSE's market-cap report ({e}). Download the PR zip for a recent day from "
+                                             f"nseindia.com > All Reports, unzip it and save the MCAP file as fyers_symbols/penny_mcap.csv, then reopen this tab.")
+
+
 def list_view(lid):
+    if lid == "penny":
+        with PENNY_LOCK:
+            stale = PENNY["status"] in ("idle", "error") or (PENNY["status"] == "ready" and time.time() - PENNY["at"] > 6 * 3600)
+            if stale:
+                PENNY["status"] = "loading"
+                threading.Thread(target=penny_job, daemon=True).start()
+            g = dict(PENNY)
+        syms = [{"name": n, "desc": sym_desc(n), "note": f"Rs {px:g}  ·  {cr:,.0f} Cr"} for cr, n, px in g["rows"]]
+        return {"status": g["status"], "msg": g["msg"], "symbols": syms,
+                "note": f"Below Rs {PENNY_MAX_PRICE:g} and market cap of at least Rs {PENNY_MIN_MCAP_CR:g} crore, biggest first - "
+                        f"{len(syms)} stocks, closing prices of {g['day']} from NSE"}
+
     if lid == "fno":
         m = fno_members()
         return {"status": "ready", "symbols": [{"name": n, "desc": sym_desc(n)} for n in m],
@@ -1222,6 +1338,8 @@ def make_handler():
                                     "lists": [{"id": "fno", "label": "Options (F&O)", "title": "Everything that has options"},
                                               {"id": "nifty50", "label": "Nifty 50"}, {"id": "nifty100", "label": "Nifty 100"},
                                               {"id": "nifty500", "label": "Nifty 500"},
+                                              {"id": "penny", "label": "Penny < 10",
+                                               "title": "Stocks under Rs 10 with a market cap of at least Rs 50 crore"},
                                               {"id": "gainers", "label": "Top gainers 7d",
                                                "title": "Highest 7-day gainers, combined"}]})
                 if url.path == "/api/list":
