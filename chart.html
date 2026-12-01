@@ -456,6 +456,8 @@
   <div style="color:var(--muted);margin:2px 0"><b>3.</b> Levels below, then press + Add. Different symbol/period/levels? Change the ticks and press + Add again: every press adds its own rules and keeps the earlier ones.</div>
   <div id="alz_lv" style="display:flex;flex-wrap:wrap;gap:2px 8px;margin:4px 0;line-height:1.7"></div>
   <div style="display:flex;gap:6px;align-items:center;margin:3px 0">Touch = within <input id="alz_tol" type="number" step="any" min="0" value="0" style="width:64px"><select id="alz_unit"><option value="abs">price units (e.g. 0.5 = 50 cents on gold)</option><option value="pct">% of the level</option></select> <span style="color:var(--muted)">0 = only when price really reaches or crosses the level</span></div>
+  <label style="display:flex;gap:6px;align-items:center;margin:3px 0"><input type="checkbox" id="alz_once"> One alert only per level in each pivot period (no repeats, no matter how often price touches it again)</label>
+  <div style="display:flex;gap:6px;align-items:center;margin:3px 0">If not ticked, repeat only after price has moved away by <input id="alz_rearm" type="number" step="any" min="0" style="width:60px">% of the level</div>
   <div style="display:flex;gap:6px;align-items:center;margin:3px 0"><select id="alz_rep"><option value="once">each level once per period</option><option value="again">again each time price comes back</option></select><input id="alz_shot" placeholder="picture: 1m" value="1m" style="width:70px" title="Timeframe of the candles in the picture, e.g. 1m, 5m, 1h"></div>
   <div style="display:flex;gap:6px;align-items:center;margin:3px 0"><button class="tool" id="alz_add">+ Add</button><span id="alz_msg" style="color:var(--muted)"></span></div>
   <div id="alz_list" style="margin-top:4px"></div>
@@ -3974,7 +3976,8 @@ $('latest').onclick = () => ts.scrollToRealTime();
 /* ---------------- Telegram alerts ----------------
    The page decides when to alert (price levels, push-count signals, scan results), takes the screenshot and hands it to the
    chart server, which sends it to your Telegram bot (tg_alerts.py). It only works while the chart page is open. */
-const ALC = Object.assign({ price: true, push: true, scan: true, shot: true, pushMin: 1, winOn: false, winFrom: '09:00', winTo: '23:30', winPush: true, winPrice: false, winTz: 'Asia/Kolkata', snd: true, sndVol: 100, sndSpeak: true, sndBeep: true, sndRep: 2, sndVoice: '', sndHidden: false }, store.get('gc_alcfg', {}));
+const ALC = Object.assign({ price: true, push: true, scan: true, shot: true, pushMin: 1, winOn: false, winFrom: '09:00', winTo: '23:30', winPush: true, winPrice: false, winTz: 'Asia/Kolkata', snd: true, sndVol: 100, sndSpeak: true, sndBeep: true, sndRep: 1, sndVoice: '', sndHidden: false, alzOnce: true, alzRearm: 0.05 }, store.get('gc_alcfg', {}))
+if (!ALC.sndv2) { ALC.sndv2 = true; ALC.sndRep = 1; store.set('gc_alcfg', ALC); }          // the voice was set to repeat twice before;
 /* Active hours in India time (IST = UTC + 5:30, whatever time zone the PC is set to). Doji alerts always follow the window;
    push-count and price alerts follow it when ticked. Outside the window nothing is sent, and the watchers start again by themselves. */
 const AL_TZ = [['Asia/Kolkata', 'India (IST)'], ['local', 'This PC\'s time zone'], ['UTC', 'UTC'], ['Europe/London', 'London'], ['America/New_York', 'New York'], ['Asia/Dubai', 'Dubai'], ['Asia/Singapore', 'Singapore'], ['Asia/Tokyo', 'Tokyo'], ['Australia/Sydney', 'Sydney']];
@@ -4076,8 +4079,28 @@ function alSound(text, say) {
 }
 let sndLast = null;
 function sndUI() { const b = $('sndbtn'); if (b) { b.innerHTML = ALC.snd ? '&#128266;' : '&#128263;'; b.style.opacity = ALC.snd ? 1 : 0.5; } }
+/* One window speaks and sends: the same page open in several windows / grid tiles used to fire the same alert once per window. */
+const WINID = Math.random().toString(36).slice(2);
+function alLeader() {
+  if (TILE) return false;                                     // grid tiles never watch alerts
+  const now = Date.now(), L = store.get('gc_alleader', null);
+  if (!L || now - L.t > 4000 || L.id === WINID) { store.set('gc_alleader', { id: WINID, t: now }); return true; }
+  return false;
+}
+function alGate(text, force, go) {                            // the same alert (first line) from two windows within 20 s is sent once
+  if (force) return go();
+  setTimeout(() => {
+    const now = Date.now(), key = String(text).split('\n')[0].trim(), m = store.get('gc_aldup', {});
+    for (const k in m) if (now - m[k] > 60000) delete m[k];
+    if (m[key] && now - m[key] < 20000) return;
+    m[key] = now; store.set('gc_aldup', m); go();
+  }, Math.random() * 350);
+}
 const alQ = []; let alBusy = false;
 function alFire(text, opt) {
+  alGate(text, opt && opt.force, () => alFire2(text, opt));
+}
+function alFire2(text, opt) {
   alSound(text, opt && opt.say);
   const a = { text: `${text}\n${new Date().toLocaleString()}`, shot: !(opt && opt.shot === false) && ALC.shot };
   alQ.push(a); if (!alBusy) alRun();
@@ -4226,10 +4249,13 @@ async function alpRun(rule) {
   finally { st.busy = false; alUI(); }
 }
 function alFireImg(text, img, say) {                         // like alFire but with a picture that is already made
+  alGate(text, false, () => alFireImg2(text, img, say));
+}
+function alFireImg2(text, img, say) {
   alSound(text, say);
   alQ.push({ text: `${text}\n${new Date().toLocaleString()}`, shot: false, img }); if (!alBusy) alRun();
 }
-ticker(() => { ALP.forEach(r => { if (r.on) alpRun(r); }); }, 6000);
+ticker(() => { if (!alLeader()) return; ALP.forEach(r => { if (r.on) alpRun(r); }); }, 6000);
 
 /* ---------------- Pivot touch alerts ----------------
    Rules: symbol + pivot period + the levels to watch. Levels come from the symbol's real candles (1 minute, or 1 hour for periods of 4h
@@ -4319,14 +4345,14 @@ async function alzCheck(r) {
   st.msg = '';
   if (st.per !== cur.start) { st.per = cur.start; st.prev = null; }                // the levels just moved to a new period: price did not cross anything
   const m = Object.fromEntries(cur.lv), price = q.status.bid, prev = st.prev, fired = ALZFIRED[r.id] || (ALZFIRED[r.id] = {});
-  const hits = []; let near = null, nd = Infinity;
+  const hits = [], rep = ALC.alzOnce !== false ? 'once' : r.rep; let near = null, nd = Infinity;
   for (const name of r.levels) {
     const L = m[name]; if (L == null) continue;
     const tol = r.unit === 'abs' ? r.tol : Math.abs(L) * r.tol / 100, d = Math.abs(price - L);
     if (d < nd) { nd = d; near = `${name} ${zFmt(L)}`; }
     const hit = d <= tol || (prev != null && (prev - L) * (price - L) < 0), k = cur.start + '|' + name;
     if (hit) { if (!fired[k]) { fired[k] = Date.now(); if (!st.first) hits.push(name); } }
-    else if (r.rep === 'again' && fired[k] && d > tol * 3) delete fired[k];
+    else if (rep === 'again' && fired[k] && d > Math.max(tol * 3, Math.abs(L) * ALC.alzRearm / 100)) delete fired[k];
   }
   st.prev = price; st.price = zFmt(price); st.near = near; st.first = false;
   st.tip = ['R3', 'R2', 'R1', 'P', 'S1', 'S2', 'S3'].filter(n => m[n] != null).map(n => `${n} ${zFmt(m[n])}`).join('  ');
@@ -4335,6 +4361,7 @@ async function alzCheck(r) {
 }
 let alzBusy = false;
 async function alzRun() {
+  if (!alLeader()) return;
   if (alzBusy) return; const act = ALZ.filter(r => r.on); if (!act.length) return;
   alzBusy = true;
   try {
@@ -4377,7 +4404,7 @@ function alUI() {
   $('al_pmin').value = ALC.pushMin;
   $('al_win').checked = !!ALC.winOn; $('al_wfrom').value = ALC.winFrom; $('al_wto').value = ALC.winTo; $('al_wpush').checked = !!ALC.winPush; $('al_wprice').checked = !!ALC.winPrice;
   $('al_wtz').innerHTML = AL_TZ.map(([v, l]) => `<option value="${v}">${l}</option>`).join(''); $('al_wtz').value = ALC.winTz;
-  $('al_snd').checked = !!ALC.snd; $('al_sndvol').value = ALC.sndVol; $('al_sndv').textContent = ALC.sndVol; $('al_sndbeep').checked = !!ALC.sndBeep; $('al_sndspeak').checked = !!ALC.sndSpeak;
+  $('alz_once').checked = ALC.alzOnce !== false; $('alz_rearm').value = ALC.alzRearm; $('al_snd').checked = !!ALC.snd; $('al_sndvol').value = ALC.sndVol; $('al_sndv').textContent = ALC.sndVol; $('al_sndbeep').checked = !!ALC.sndBeep; $('al_sndspeak').checked = !!ALC.sndSpeak;
   $('al_sndrep').value = String(ALC.sndRep); $('al_sndhid').checked = !!ALC.sndHidden; sndUI();
   { const vs = (window.speechSynthesis ? speechSynthesis.getVoices() : []), cur = ALC.sndVoice;
     $('al_sndvoice').innerHTML = '<option value="">Default voice</option>' + vs.map(v => `<option value="${esc(v.name)}">${esc(v.name)} (${esc(v.lang)})</option>`).join(''); $('al_sndvoice').value = cur; }
@@ -4405,11 +4432,13 @@ $('al_connect').onclick = async () => {
   $('al_token').value = ''; TG = r; alUI(); alMsg(r.chat ? 'Connected.' : 'Token saved. Now open your bot in Telegram, press Start and press "Find my chat".');
 };
 $('al_find').onclick = async () => { const r = await tgPost('/api/tgchat').catch(e => ({ error: String(e) })); if (r.token) TG = r; alUI(); alMsg(r.error || 'Chat found.'); };
-$('al_test').onclick = () => { alMsg('Sending a test with a screenshot...'); alFire(`✅ Test alert from your chart: ${symbol} ${tf}`); setTimeout(() => alMsg(''), 4000); };
+$('al_test').onclick = () => { alMsg('Sending a test with a screenshot...'); alFire(`✅ Test alert from your chart: ${symbol} ${tf}`, { force: true }); setTimeout(() => alMsg(''), 4000); };
 $('al_forget').onclick = async () => { if (!confirm('Forget the Telegram bot on this PC? (alerts stop until you connect again)')) return; TG = await tgPost('/api/tgclear'); alUI(); alMsg('Bot forgotten.'); };
 ['price', 'push', 'scan', 'shot'].forEach(k => $('al_' + k).onchange = () => { ALC[k] = $('al_' + k).checked; alSave(); });
 $('al_win').onchange = () => { ALC.winOn = $('al_win').checked; alSave(); };
 $('al_wtz').onchange = () => { ALC.winTz = $('al_wtz').value; alSave(); };
+$('alz_once').onchange = () => { ALC.alzOnce = $('alz_once').checked; alSave(); };
+$('alz_rearm').onchange = () => { const v = Number($('alz_rearm').value); if (v >= 0) { ALC.alzRearm = v; alSave(); } };
 $('al_snd').onchange = () => { ALC.snd = $('al_snd').checked; sndUnlock(); alSave(); };
 $('al_sndvol').oninput = () => { ALC.sndVol = +$('al_sndvol').value; $('al_sndv').textContent = ALC.sndVol; store.set('gc_alcfg', ALC); };
 $('al_sndbeep').onchange = () => { ALC.sndBeep = $('al_sndbeep').checked; alSave(); };

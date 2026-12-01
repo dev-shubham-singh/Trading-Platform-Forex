@@ -324,3 +324,6 @@ Every alert sent to Telegram (pivot touches, price, push count, scans, doji) is 
 
 ### Pivot touch: exact by default
 The touch distance now defaults to 0 (alert only when price really reaches or crosses the level; older rules that used the loose 0.03 % default were switched to 0). A wider distance is still available in price units or %. Price is checked every second, a level change at a new pivot period never counts as a crossing, and each alert lists how far price was from each level.
+
+### One alert per level, one window speaks
+Pivot touch alerts have a **One alert only per level in each pivot period** tick (on by default): no repeats however often price touches the level again; untick it to repeat only after price has moved away by the "% of the level" you set. Because the chart page can be open in several windows or grid tiles, one window now does the watching (grid tiles never do), and the same alert from two windows within 20 seconds is sent / spoken once. The voice repeat default is now 1.
