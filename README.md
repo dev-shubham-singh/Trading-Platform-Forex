@@ -315,3 +315,6 @@ A picture is taken only while the chart page is open and visible (the page repor
 
 ## Penny stocks list (India chart)
 Symbols > **Penny < 10**: every NSE stock whose last close is below Rs 10 and whose market cap is at least Rs 50 crore, biggest market cap first, with price and market cap beside each name. The data is NSE's own daily market-cap report (inside the `PR<ddmmyy>.zip` file at nsearchives.nseindia.com), refreshed every 6 hours; the limits are `PENNY_MAX_PRICE` and `PENNY_MIN_MCAP_CR` in `india_chart.py`. If NSE cannot be reached, save the report as `fyers_symbols/penny_mcap.csv` and reopen the tab. Prices are the previous close, not live.
+
+### Tools menu
+Trade log, Flip SL, Partial + Secure, Profit lock, Multi-chart, Sync and Same symbol now live in one **Tools** drop-down in the toolbar (it turns orange while Flip SL, Partial + Secure or Profit lock is on), which frees room for the chart.
