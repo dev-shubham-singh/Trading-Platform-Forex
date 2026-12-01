@@ -252,6 +252,7 @@
   <button class="tool tpend mt5only" id="pendbtn" title="Pending order: choose Buy or Sell and an entry price; the order waits for the price to reach it. It picks LIMIT (entry on the cheap side of the price) or STOP (breakout side) for you.">&#9201; Pending</button>
   <button class="tool tsell mt5only" id="sellbtn" title="Plan a sell: shows your stop loss and lot size from your risk. Nothing is sent until you press Confirm.">Sell</button></span>
   <span style="display:inline-flex;white-space:nowrap">
+  <button class="tool" id="tlbtn" style="display:none" title="Trade journal: every pending order, entry and exit (stop loss, take profit or manual) is saved in a date folder with screenshots of your whole screen">&#128211; Trade log</button>
   <button class="tool" id="fslbtn" title="Flip SL: the moment ANY order fills (market, limit or stop), the stop loss jumps to the last opposite-colour candle (colours from your SMMA) and the take profit is reset to your R multiple. Click to turn on / off.">&#9889; Flip SL: <b id="fslst">off</b></button>
   <button class="tool" id="fslcfg" title="Flip SL settings" style="padding:4px 6px">&#9662;</button></span>
   <span style="display:inline-flex;white-space:nowrap">
@@ -385,6 +386,14 @@
   <label style="display:flex;gap:6px;align-items:center;color:var(--muted);margin:4px 0;cursor:pointer"><input type="checkbox" id="lk_close"> If the price has already fallen back through the lock level, close the trade now (while it is still in profit)</label>
   <label style="display:flex;gap:6px;align-items:center;color:var(--muted);margin:4px 0;cursor:pointer"><input type="checkbox" id="lk_once"> Apply only once per trade (if I later drag the stop lower, don't move it back)</label>
   <div id="lk_msg" style="margin-top:6px;padding:6px 8px;background:var(--bg);border-radius:4px;line-height:1.6"></div>
+</div>
+<div id="tlpop" class="pop" style="width:min(400px, calc(100vw - 24px)); padding:10px 12px; font-size:12px">
+  <div class="th" style="margin:0 0 6px">Trade log</div>
+  <div style="color:var(--muted);line-height:1.5;margin-bottom:6px">Every pending order, entry and exit (stop loss, take profit or manual) is saved in a folder for the day, one folder per trade named with the symbol, WIN / LOSS and the profit or loss, with screenshots of your whole screen. A screenshot is only taken while this chart is open and visible (not minimised or on a hidden tab).</div>
+  <label style="display:flex;gap:6px;align-items:center;margin:4px 0"><input type="checkbox" id="tl_on"> Log my trades</label>
+  <label style="display:flex;gap:6px;align-items:center;margin:4px 0">Picture format <select id="tl_fmt"><option value="png">PNG (exact copy)</option><option value="jpg">JPG (smaller files)</option></select></label>
+  <div id="tl_info" style="margin:6px 0;line-height:1.5"></div>
+  <div id="tl_list" style="max-height:170px;overflow:auto;line-height:1.6"></div>
 </div>
 <div id="fslpop" class="pop" style="width:min(340px, calc(100vw - 24px)); padding:10px 12px; font-size:12px">
   <div class="th" style="margin:0 0 6px">Flip SL: stop and target after the order fills</div>
@@ -6377,6 +6386,31 @@ function fslToggle(on) {
   if (on && ACC && ACC.positions) ACC.positions.forEach(p => fslSeen.add(p.ticket));        // only new fills from now on
   fslUI(); bump();
 }
+/* ---- trade log: the page only tells the server whether it can be seen; the server watches MT5 and takes the pictures ---- */
+let TLS = null;
+function tlBeat() { if (SRC !== 'MT5') return; fetch(`/api/viz?w=${WIN || 0}&v=${document.hidden ? 0 : 1}`).catch(() => { /* server busy */ }); }
+if (SRC === 'MT5') {
+  $('tlbtn').style.display = '';
+  setInterval(tlBeat, 1000); tlBeat();
+  document.addEventListener('visibilitychange', tlBeat);
+}
+const escH = x => String(x).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+async function tlLoad() {
+  try { TLS = await (await fetch('/api/tradelog')).json(); } catch (e) { return; }
+  $('tl_on').checked = !!TLS.enabled; $('tl_fmt').value = TLS.format || 'png';
+  $('tl_info').innerHTML = `Folder: <b style="word-break:break-all">${escH(TLS.dir)}</b><br>Screenshots now: <b style="color:${TLS.visible ? 'var(--up)' : 'var(--down)'}">${TLS.visible ? 'on (chart visible)' : 'paused (chart not visible)'}</b>`;
+  $('tl_list').innerHTML = TLS.recent.length ? TLS.recent.map(r => `<div><span style="color:var(--muted)">${escH(r.day)}</span> ${escH(r.name)} <span style="color:var(--muted)">(${r.shots} pictures)</span></div>`).join('') : '<span style="color:var(--muted)">No trades logged yet.</span>';
+}
+$('tlbtn').onclick = e => {
+  e.stopPropagation(); const p = $('tlpop');
+  if (p.style.display === 'block') { p.style.display = 'none'; return; }
+  const r = $('tlbtn').getBoundingClientRect(); p.style.left = Math.max(8, Math.min(r.left, innerWidth - 420)) + 'px'; p.style.top = (r.bottom + 6) + 'px';
+  p.style.display = 'block'; tlLoad();
+};
+document.addEventListener('mousedown', e => { if (!$('tlpop').contains(e.target) && !$('tlbtn').contains(e.target)) $('tlpop').style.display = 'none'; });
+$('tl_on').onchange = async () => { await postJSON('/api/tradelog', { enabled: $('tl_on').checked }); tlLoad(); };
+$('tl_fmt').onchange = async () => { await postJSON('/api/tradelog', { format: $('tl_fmt').value }); tlLoad(); };
+setInterval(() => { if ($('tlpop').style.display === 'block') tlLoad(); }, 3000);
 $('fslbtn').onclick = () => fslToggle(!FSL.on);
 $('fslcfg').onclick = e => {
   e.stopPropagation(); const p = $('fslpop');

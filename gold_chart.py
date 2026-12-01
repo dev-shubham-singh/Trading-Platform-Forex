@@ -65,6 +65,17 @@ ORDER_MAGIC = 26110601   # tags this chart's orders in MT5
 
 HERE = Path(__file__).resolve().parent
 import tg_alerts
+import trade_log
+TRADE_LOG_DIR = Path(os.environ.get("TRADE_LOG_DIR") or (HERE / "trade_logs"))     # one folder per day, one per trade (see trade_log.py)
+VIZ = {}               # chart window -> (last seen, visible): screenshots are only taken while a chart window is on screen
+TLOG = None
+
+
+def chart_visible():
+    now = time.time()
+    return any(now - t < 5 and v for t, v in list(VIZ.values()))
+
+
 TGX = tg_alerts.Telegram(HERE, PORT)      # Telegram alerts (token in telegram_config.json)
 MT5_LOCK = threading.Lock()   # MT5 library calls are made one at a time
 
@@ -1492,6 +1503,13 @@ def make_handler(default_sym):
             if url.path == "/api/tg":
                 return self.js(TGX.get("/api/tg"))
             q = {k: v[0] for k, v in parse_qs(url.query).items()}
+            if url.path == "/api/viz":                                   # the page says every second whether it can be seen
+                VIZ[q.get("w", "0")[:8]] = (time.time(), q.get("v") == "1")
+                return self.js({"ok": True})
+            if url.path == "/api/tradelog":
+                t = TLOG
+                return self.js({"enabled": bool(t and t.cfg.get("enabled", True)), "dir": str(TRADE_LOG_DIR), "visible": chart_visible(),
+                                "recent": t.recent() if t else [], "format": t.cfg.get("format") if t else "png"})
             try:
                 if url.path == "/lightweight-charts.js":
                     lib = library_bytes()
@@ -1605,6 +1623,13 @@ def make_handler(default_sym):
                     return self.js({"error": err} if err else {"ok": True, "cfg": LOCK})
                 if url.path == "/api/cancel":
                     return self.js(cancel_order(body.get("ticket")))
+                if url.path == "/api/tradelog":
+                    if TLOG:
+                        if "enabled" in body:
+                            TLOG.set_enabled(bool(body["enabled"]))
+                        if body.get("format") in ("png", "jpg"):
+                            TLOG.cfg["format"] = body["format"]; TLOG.set_enabled(TLOG.cfg.get("enabled", True))
+                    return self.js({"ok": True, "enabled": bool(TLOG and TLOG.cfg.get("enabled", True))})
                 if url.path == "/api/ordmodify":
                     return self.js(modify_order(body.get("ticket"), body.get("price"), body.get("sl"), body.get("tp")))
                 if url.path == "/api/modify":
@@ -1659,6 +1684,10 @@ def main():
         fail("No symbols found in MT5. Add some to Market Watch and try again.")
     print(f"Default symbol: {sym}")
     threading.Thread(target=live_loop, daemon=True).start()
+    global TLOG
+    TLOG = trade_log.TradeLog(mt5, MT5_LOCK, TRADE_LOG_DIR, chart_visible)
+    threading.Thread(target=TLOG.loop, daemon=True).start()
+    print(f"Trade journal: {TRADE_LOG_DIR}  ({'on' if TLOG.cfg.get('enabled', True) else 'off'})")
     lock_load()
     accts_remember()
     threading.Thread(target=lock_loop, daemon=True).start()

@@ -308,3 +308,7 @@ The lock button at the top of the drawing tools keeps the chosen tool after each
 
 ### Pivots keep themselves current
 Every second the page checks that each pivot indicator is drawn up to the newest candle and that its newest period is the current one; if not (new period, slow data, lost update) it redraws, no refresh needed. On Renko / second / tick charts the minute candles behind the pivots are topped up every 20 s.
+
+## Trade log (journal with screenshots)
+`trade_log.py` watches MT5 once a second (Trade log button in the header turns it on/off and shows the folder). Every **pending order placed, entry, partial close and exit (stop loss, take profit, manual or stop-out)** is written to `trade_logs/<date>/<time>_<symbol>_<WIN|LOSS>_<+/-amount>_#<ticket>/` with numbered screenshots of your **whole screen (all monitors)**, a `trade.json` (prices, lots, SL/TP, commission, swap, every event) and, per day, `summary.csv` / `summary.txt` with the day's total. While a trade is open its folder is named `..._OPEN_#ticket` (`..._PENDING_` for a pending order); when it closes it is renamed with the result.
+A picture is taken only while the chart page is open and visible (the page reports this every second; a minimised browser or hidden tab = no picture, the event is still logged and says so). Pictures use Pillow if installed (`pip install pillow`), otherwise Windows' own screen copy. Format PNG (exact) or JPG (smaller) in the panel. Folder: `trade_logs` next to the program, or set the `TRADE_LOG_DIR` environment variable.
