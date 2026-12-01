@@ -240,6 +240,7 @@
   <div class="sep"></div>
   <button class="tool" id="indbtn">&#402;x Indicators</button>
   <button class="tool" id="albtn" title="Telegram alerts: price levels, push-count signals and scan results are sent to your Telegram bot with a screenshot">&#128276; Alerts</button>
+  <button class="tool" id="sndbtn" title="Sound alerts on / off (spoken alerts for everything sent to Telegram)" style="padding:4px 8px">&#128266;</button>
   <button class="tool" id="scanbtn" title="Scanner: check every symbol of a watchlist for price below / above an SMMA and save the matches as a new list">&#128269; Scan</button>
   <button class="tool" id="clrbtn" title="Clear chart: delete ALL indicators in one click (your templates are not touched, pick one to bring its indicators back)">Clear</button>
   <label id="keepwrap" title="ON: the indicators you have stay when you change the timeframe. OFF: every timeframe has its own indicators - a new timeframe starts clean, and going back to one brings its own indicators back. Drawings stay either way."><input type="checkbox" id="keepbox"> Keep indicators on every timeframe</label>
@@ -422,11 +423,19 @@
   <label style="display:flex;gap:6px;align-items:center;margin:3px 0"><input type="checkbox" id="al_push"> Push-count breaks from push number <input type="number" id="al_pmin" min="1" step="1" style="width:52px" title="1 = every break, 2 = only from the 2nd push on"></label>
   <label style="display:flex;gap:6px;align-items:center;margin:3px 0"><input type="checkbox" id="al_scan"> Scan results when a scan finishes (text only)</label>
   <label style="display:flex;gap:6px;align-items:center;margin:3px 0"><input type="checkbox" id="al_shot"> Include a screenshot of the chart</label>
-  <div class="th" style="margin:8px 0 4px">Active hours (India time)</div>
-  <label style="display:flex;gap:6px;align-items:center;margin:3px 0"><input type="checkbox" id="al_win"> Only send alerts between <input type="time" id="al_wfrom" style="width:92px"> and <input type="time" id="al_wto" style="width:92px"> IST</label>
+  <div class="th" style="margin:8px 0 4px">Active hours (Telegram and sound)</div>
+  <label style="display:flex;gap:6px;align-items:center;margin:3px 0"><input type="checkbox" id="al_win"> Only send alerts between <input type="time" id="al_wfrom" style="width:92px"> and <input type="time" id="al_wto" style="width:92px"> in <select id="al_wtz"></select></label>
   <label style="display:flex;gap:6px;align-items:center;margin:3px 0;padding-left:20px"><input type="checkbox" id="al_wpush"> also for push-count alerts</label>
   <label style="display:flex;gap:6px;align-items:center;margin:3px 0;padding-left:20px"><input type="checkbox" id="al_wprice"> also for price alerts (off = they can wake you)</label>
   <div id="al_wnow" style="color:var(--muted);margin:2px 0 4px"></div>
+  <div class="th" style="margin:8px 0 4px">Sound alerts on this PC</div>
+  <div style="color:var(--muted);line-height:1.5;margin-bottom:4px">Every alert that goes to Telegram (pivot touches, price, push count, scans, doji) is also spoken out loud here, for all symbols at once, e.g. "gold, S 1 touched, 15 minute pivot". It follows the active hours above. The chart page must be open; click anywhere on it once after opening so the browser lets it speak.</div>
+  <label style="display:flex;gap:6px;align-items:center;margin:3px 0"><input type="checkbox" id="al_snd"> Sound alerts on</label>
+  <div style="display:flex;gap:8px;align-items:center;margin:3px 0">Volume <input type="range" id="al_sndvol" min="5" max="100" step="5" style="flex:1"><b id="al_sndv">100</b>% <button class="tool" id="al_sndtest">Test</button></div>
+  <div style="display:flex;gap:10px;align-items:center;margin:3px 0;flex-wrap:wrap"><label><input type="checkbox" id="al_sndbeep"> alarm tone</label><label><input type="checkbox" id="al_sndspeak"> voice</label><label>repeat voice <select id="al_sndrep"><option>1</option><option>2</option><option>3</option></select></label></div>
+  <div style="display:flex;gap:6px;align-items:center;margin:3px 0">Voice <select id="al_sndvoice" style="flex:1;min-width:0"></select></div>
+  <label style="display:flex;gap:6px;align-items:center;margin:3px 0"><input type="checkbox" id="al_sndhid"> stay quiet while this window is minimised / hidden (for gaming)</label>
+  <div id="al_sndinfo" style="color:var(--muted);margin:2px 0 4px"></div>
   <div class="th" style="margin:8px 0 4px">Price alerts</div>
   <div style="display:flex;gap:6px;align-items:center;margin:3px 0"><input id="al_price_in" type="number" step="any" placeholder="price" style="width:92px"><select id="al_dir"><option value="auto">auto (above / below now)</option><option value="above">crosses above</option><option value="below">crosses below</option></select></div>
   <div style="display:flex;gap:6px;align-items:center;margin:3px 0"><input id="al_note" placeholder="note (optional)" style="flex:1"><button class="tool" id="al_addbtn">+ Add</button></div>
@@ -3965,10 +3974,19 @@ $('latest').onclick = () => ts.scrollToRealTime();
 /* ---------------- Telegram alerts ----------------
    The page decides when to alert (price levels, push-count signals, scan results), takes the screenshot and hands it to the
    chart server, which sends it to your Telegram bot (tg_alerts.py). It only works while the chart page is open. */
-const ALC = Object.assign({ price: true, push: true, scan: true, shot: true, pushMin: 1, winOn: false, winFrom: '09:00', winTo: '23:30', winPush: true, winPrice: false }, store.get('gc_alcfg', {}));
+const ALC = Object.assign({ price: true, push: true, scan: true, shot: true, pushMin: 1, winOn: false, winFrom: '09:00', winTo: '23:30', winPush: true, winPrice: false, winTz: 'Asia/Kolkata', snd: true, sndVol: 100, sndSpeak: true, sndBeep: true, sndRep: 2, sndVoice: '', sndHidden: false }, store.get('gc_alcfg', {}));
 /* Active hours in India time (IST = UTC + 5:30, whatever time zone the PC is set to). Doji alerts always follow the window;
    push-count and price alerts follow it when ticked. Outside the window nothing is sent, and the watchers start again by themselves. */
-function istMinutes() { const d = new Date(Date.now() + 19800000); return d.getUTCHours() * 60 + d.getUTCMinutes(); }
+const AL_TZ = [['Asia/Kolkata', 'India (IST)'], ['local', 'This PC\'s time zone'], ['UTC', 'UTC'], ['Europe/London', 'London'], ['America/New_York', 'New York'], ['Asia/Dubai', 'Dubai'], ['Asia/Singapore', 'Singapore'], ['Asia/Tokyo', 'Tokyo'], ['Australia/Sydney', 'Sydney']];
+function istMinutes() {                                       // minutes since midnight in the time zone chosen for the active hours
+  try {
+    if (ALC.winTz && ALC.winTz !== 'local') {
+      const p = new Intl.DateTimeFormat('en-GB', { timeZone: ALC.winTz, hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(new Date());
+      return (+p.find(x => x.type === 'hour').value % 24) * 60 + +p.find(x => x.type === 'minute').value;
+    }
+    const d = new Date(); return d.getHours() * 60 + d.getMinutes();
+  } catch (e) { const d = new Date(Date.now() + 19800000); return d.getUTCHours() * 60 + d.getUTCMinutes(); }
+}
 function alWinOpen(kind) {
   if (!ALC.winOn) return true;
   if (kind === 'push' && !ALC.winPush) return true;
@@ -3998,8 +4016,69 @@ function alShot(title) {                                    // PNG (base64) of t
     return out.toDataURL('image/png').split(',')[1];
   } catch (e) { return null; }
 }
+/* ---------------- Sound alerts: every alert that goes to Telegram is also spoken here (loud tone + voice, many symbols at once) ---------------- */
+const SPOKEN = { XAUUSD: 'gold', XAGUSD: 'silver', BTCUSD: 'bitcoin', ETHUSD: 'ethereum', USOIL: 'US oil', UKOIL: 'UK oil', US30: 'US 30', US500: 'US 500', USTEC: 'Nasdaq', NAS100: 'Nasdaq 100', NIFTY50: 'Nifty 50', BANKNIFTY: 'Bank Nifty', FINNIFTY: 'Fin Nifty' };
+function spokenSym(sym) {
+  let t = String(sym).replace(/^(NSE|BSE|MCX):/, '').replace(/-(EQ|BE|INDEX|SM|BZ)$/, '');
+  if (/^[A-Z0-9]{5,}m$/.test(t)) t = t.slice(0, -1);
+  return SPOKEN[t] || t.replace(/([A-Z])([0-9])/g, '$1 $2');
+}
+function spokenPer(p) { const m = /^(\d+)([mhd])$/.exec(String(p)); return m ? `${m[1]} ${{ m: 'minute', h: 'hour', d: 'day' }[m[2]]}` : String(p); }
+function sayClean(text) {
+  let t = String(text).split('\n')[0].replace(/\b(?:NSE|BSE|MCX):[A-Z0-9&_-]+/g, x => spokenSym(x));
+  t = t.replace(/\b([A-Z0-9]{5,})m\b/g, (x, a) => spokenSym(a + 'm')).replace(/\b(XAUUSD|XAGUSD|BTCUSD|ETHUSD|USOIL|UKOIL|US30|US500|USTEC|NAS100)\b/g, (x, a) => SPOKEN[a]);
+  t = t.replace(/\b([RS])([1-8])\b/g, '$1 $2').replace(/[^\p{L}\p{N}\s.,:%+\-]/gu, ' ').replace(/\s+/g, ' ').trim();
+  return t.slice(0, 160);
+}
+let AUC = null, sndQ = [], sndBusy = false;
+function sndCtx() { try { if (!AUC) AUC = new (window.AudioContext || window.webkitAudioContext)(); if (AUC.state === 'suspended') AUC.resume(); } catch (e) { /* no audio */ } return AUC; }
+function sndUnlock() { sndCtx(); try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } catch (e) { /* no speech */ } }
+['pointerdown', 'keydown', 'touchstart'].forEach(ev => document.addEventListener(ev, sndUnlock, { once: true, capture: true }));
+function sndBeep() {                                          // three loud two-tone pulses
+  return new Promise(res => {
+    const ac = sndCtx(); if (!ac) return res();
+    try {
+      const v = Math.max(0.05, Math.min(1, ALC.sndVol / 100)), comp = ac.createDynamicsCompressor(), g = ac.createGain();
+      g.gain.value = v; g.connect(comp); comp.connect(ac.destination);
+      let t = ac.currentTime + 0.02;
+      for (let i = 0; i < 3; i++) {
+        [880, 1320].forEach((f, j) => { const o = ac.createOscillator(); o.type = 'square'; o.frequency.value = f; o.connect(g); const a = t + i * 0.36 + j * 0.16; o.start(a); o.stop(a + 0.14); });
+      }
+      setTimeout(res, 1150);
+    } catch (e) { res(); }
+  });
+}
+function sndSpeak(text) {
+  return new Promise(res => {
+    try {
+      const u = new SpeechSynthesisUtterance(text); u.volume = Math.max(0.05, Math.min(1, ALC.sndVol / 100)); u.rate = 0.95;
+      const v = ALC.sndVoice && speechSynthesis.getVoices().find(x => x.name === ALC.sndVoice); if (v) { u.voice = v; u.lang = v.lang; }
+      let done = false; const fin = () => { if (!done) { done = true; res(); } };
+      u.onend = fin; u.onerror = fin; setTimeout(fin, 3500 + text.length * 120);
+      speechSynthesis.speak(u);
+    } catch (e) { res(); }
+  });
+}
+async function sndRun() {
+  while (sndQ.length) {
+    const phrase = sndQ.splice(0, 6).join('. ');           // alerts that arrive together are read out in one go
+    if (ALC.sndBeep) await sndBeep();
+    if (ALC.sndSpeak) for (let i = 0; i < (+ALC.sndRep || 1); i++) await sndSpeak(phrase);
+  }
+  sndBusy = false;
+}
+function alSound(text, say) {
+  if (!ALC.snd || !alWinOpen('sound')) return;
+  if (ALC.sndHidden && document.hidden) return;
+  const t = say ? String(say) : sayClean(text); if (!t) return;
+  sndQ.push(t); sndLast = { t: Date.now(), text: t };
+  if (!sndBusy) { sndBusy = true; sndRun(); }
+}
+let sndLast = null;
+function sndUI() { const b = $('sndbtn'); if (b) { b.innerHTML = ALC.snd ? '&#128266;' : '&#128263;'; b.style.opacity = ALC.snd ? 1 : 0.5; } }
 const alQ = []; let alBusy = false;
 function alFire(text, opt) {
+  alSound(text, opt && opt.say);
   const a = { text: `${text}\n${new Date().toLocaleString()}`, shot: !(opt && opt.shot === false) && ALC.shot };
   alQ.push(a); if (!alBusy) alRun();
 }
@@ -4146,7 +4225,8 @@ async function alpRun(rule) {
   } catch (e) { st.msg = 'could not check: ' + (e.message || e); }
   finally { st.busy = false; alUI(); }
 }
-function alFireImg(text, img) {                              // like alFire but with a picture that is already made
+function alFireImg(text, img, say) {                         // like alFire but with a picture that is already made
+  alSound(text, say);
   alQ.push({ text: `${text}\n${new Date().toLocaleString()}`, shot: false, img }); if (!alBusy) alRun();
 }
 ticker(() => { ALP.forEach(r => { if (r.on) alpRun(r); }); }, 6000);
@@ -4224,7 +4304,7 @@ async function alzFire(rule, cur, m, hits, price, prev) {
   const title = `${rule.sym}  ${names} touched${side}  price ${zFmt(price)}  (${rule.per} ${PIVOT_TYPES[rule.ptype] || ''} pivots)`;
   const img = rows ? alzShot(rule, rows, m, hits, price, title) : null;
   const lvl = ['R3', 'R2', 'R1', 'P', 'S1', 'S2', 'S3'].filter(n => m[n] != null).map(n => `${n} ${zFmt(m[n])}`).join('  ');
-  alFireImg(`📍 Pivot touch: ${rule.sym}  ${names}${side}\nPrice ${zFmt(price)}  |  ${rule.per} ${PIVOT_TYPES[rule.ptype] || ''} pivots\n${hits.map(n => `${n} = ${zFmt(m[n])}`).join('  ')}\n${lvl}`, img);
+  alFireImg(`📍 Pivot touch: ${rule.sym}  ${names}${side}\nPrice ${zFmt(price)}  |  ${rule.per} ${PIVOT_TYPES[rule.ptype] || ''} pivots\n${hits.map(n => `${n} = ${zFmt(m[n])}`).join('  ')}\n${lvl}`, img, `${spokenSym(rule.sym)}, ${hits.map(n => n.replace(/([RS])(\d)/, '$1 $2')).join(' and ')} touched${side}, ${spokenPer(rule.per)} pivot`);
 }
 async function alzCheck(r) {
   const st = alzState[r.id] || (alzState[r.id] = { prev: null, first: true, msg: '' });
@@ -4256,7 +4336,7 @@ async function alzRun() {
   if (alzBusy) return; const act = ALZ.filter(r => r.on); if (!act.length) return;
   alzBusy = true;
   try {
-    if (!alWinOpen('price')) { act.forEach(r => { (alzState[r.id] || (alzState[r.id] = {})).msg = 'paused: outside your active hours'; (alzState[r.id]).prev = null; }); return; }
+    if (!alWinOpen('pivot')) { act.forEach(r => { (alzState[r.id] || (alzState[r.id] = {})).msg = 'paused: outside your active hours'; (alzState[r.id]).prev = null; }); return; }
     await Promise.all([...new Set(act.map(r => r.sym))].map(zQuote));
     for (const r of act) { try { await alzCheck(r); } catch (e) { (alzState[r.id] || (alzState[r.id] = {})).msg = 'could not check: ' + (e.message || e); } }
   } finally { alzBusy = false; if ($('alpop').style.display === 'block') alUI(); }
@@ -4294,8 +4374,14 @@ function alUI() {
   ['price', 'push', 'scan', 'shot'].forEach(k => { $('al_' + k).checked = !!ALC[k]; });
   $('al_pmin').value = ALC.pushMin;
   $('al_win').checked = !!ALC.winOn; $('al_wfrom').value = ALC.winFrom; $('al_wto').value = ALC.winTo; $('al_wpush').checked = !!ALC.winPush; $('al_wprice').checked = !!ALC.winPrice;
+  $('al_wtz').innerHTML = AL_TZ.map(([v, l]) => `<option value="${v}">${l}</option>`).join(''); $('al_wtz').value = ALC.winTz;
+  $('al_snd').checked = !!ALC.snd; $('al_sndvol').value = ALC.sndVol; $('al_sndv').textContent = ALC.sndVol; $('al_sndbeep').checked = !!ALC.sndBeep; $('al_sndspeak').checked = !!ALC.sndSpeak;
+  $('al_sndrep').value = String(ALC.sndRep); $('al_sndhid').checked = !!ALC.sndHidden; sndUI();
+  { const vs = (window.speechSynthesis ? speechSynthesis.getVoices() : []), cur = ALC.sndVoice;
+    $('al_sndvoice').innerHTML = '<option value="">Default voice</option>' + vs.map(v => `<option value="${esc(v.name)}">${esc(v.name)} (${esc(v.lang)})</option>`).join(''); $('al_sndvoice').value = cur; }
+  $('al_sndinfo').textContent = !window.speechSynthesis ? 'This browser cannot speak.' : !alWinOpen('sound') ? 'Quiet now: outside your active hours.' : ALC.snd ? 'Ready. Turn your laptop volume up too; this slider sets the loudness of the tone and the voice.' : 'Sound is off.';
   { const m = istMinutes(), hh = `${p2(Math.floor(m / 60))}:${p2(m % 60)}`;
-    $('al_wnow').innerHTML = ALC.winOn ? `Now ${hh} IST: ${alWinOpen('doji') ? '<span style="color:var(--up,#26a69a)">inside the window - doji alerts are on</span>' : '<span style="color:#ffb74d">outside the window - doji alerts are paused and start by themselves at ' + esc(ALC.winFrom) + '</span>'}` : 'Off: alerts are sent at any hour.'; }
+    $('al_wnow').innerHTML = ALC.winOn ? `Now ${hh} (${esc((AL_TZ.find(z => z[0] === ALC.winTz) || [0, ALC.winTz])[1])}): ${alWinOpen('doji') ? '<span style="color:var(--up,#26a69a)">inside the window - doji alerts are on</span>' : '<span style="color:#ffb74d">outside the window - doji alerts are paused and start by themselves at ' + esc(ALC.winFrom) + '</span>'}` : 'Off: alerts are sent at any hour.'; }
   $('al_list').innerHTML = ALS.length ? ALS.map(a => `<div style="display:flex;gap:6px;align-items:center;margin:3px 0;opacity:${a.on ? 1 : .5}"><input type="checkbox" data-i="${a.id}" class="al_on" ${a.on ? 'checked' : ''} title="On / off"><b>${esc(a.sym)}</b><span>${a.dir === 'above' ? 'above' : 'below'} ${fmt(a.price)}</span><span style="color:var(--muted);flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(a.note || '')}</span><i class="al_x" data-i="${a.id}" style="cursor:pointer;font-style:normal" title="Delete">&#10005;</i></div>`).join('')
     : '<div style="color:var(--muted)">No price alerts yet. Right-click the price scale and choose "Add alert here", or use the box above.</div>';
   $('alp_list').innerHTML = ALP.length ? ALP.map(a => { const st = alpState[a.id] || {}; return `<div style="display:flex;gap:6px;align-items:center;margin:3px 0;opacity:${a.on ? 1 : .5}"><input type="checkbox" class="alp_on" data-i="${a.id}" ${a.on ? 'checked' : ''}><b>${esc(a.sym)}</b><span>${esc(a.tf)} ${a.ha !== false ? 'HA' : 'normal'} doji</span><span style="color:${st.msg ? '#ef5350' : 'var(--muted)'};flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${st.msg ? esc(st.msg) : st.lastT != null ? 'watching' : a.on ? 'starting...' : ''}</span><i class="alp_x" data-i="${a.id}" style="cursor:pointer;font-style:normal" title="Delete">&#10005;</i></div>`; }).join('') : '<div style="color:var(--muted)">No pattern alerts yet.</div>';
@@ -4321,6 +4407,18 @@ $('al_test').onclick = () => { alMsg('Sending a test with a screenshot...'); alF
 $('al_forget').onclick = async () => { if (!confirm('Forget the Telegram bot on this PC? (alerts stop until you connect again)')) return; TG = await tgPost('/api/tgclear'); alUI(); alMsg('Bot forgotten.'); };
 ['price', 'push', 'scan', 'shot'].forEach(k => $('al_' + k).onchange = () => { ALC[k] = $('al_' + k).checked; alSave(); });
 $('al_win').onchange = () => { ALC.winOn = $('al_win').checked; alSave(); };
+$('al_wtz').onchange = () => { ALC.winTz = $('al_wtz').value; alSave(); };
+$('al_snd').onchange = () => { ALC.snd = $('al_snd').checked; sndUnlock(); alSave(); };
+$('al_sndvol').oninput = () => { ALC.sndVol = +$('al_sndvol').value; $('al_sndv').textContent = ALC.sndVol; store.set('gc_alcfg', ALC); };
+$('al_sndbeep').onchange = () => { ALC.sndBeep = $('al_sndbeep').checked; alSave(); };
+$('al_sndspeak').onchange = () => { ALC.sndSpeak = $('al_sndspeak').checked; alSave(); };
+$('al_sndrep').onchange = () => { ALC.sndRep = +$('al_sndrep').value; alSave(); };
+$('al_sndhid').onchange = () => { ALC.sndHidden = $('al_sndhid').checked; alSave(); };
+$('al_sndvoice').onchange = () => { ALC.sndVoice = $('al_sndvoice').value; alSave(); };
+$('al_sndtest').onclick = () => { sndUnlock(); const w = ALC.snd; ALC.snd = true; alSound('', `${spokenSym(symbol)}, S 1 touched, 15 minute pivot. This is a test`); ALC.snd = w; };
+$('sndbtn').onclick = () => { ALC.snd = !ALC.snd; sndUnlock(); alSave(); sndUI(); };
+if (window.speechSynthesis) speechSynthesis.onvoiceschanged = () => { if ($('alpop').style.display === 'block') alUI(); };
+sndUI();
 $('al_wpush').onchange = () => { ALC.winPush = $('al_wpush').checked; alSave(); };
 $('al_wprice').onchange = () => { ALC.winPrice = $('al_wprice').checked; alSave(); };
 ['from', 'to'].forEach(k => $('al_w' + k).onchange = () => { if (/^\d\d:\d\d$/.test($('al_w' + k).value)) { ALC['win' + (k === 'from' ? 'From' : 'To')] = $('al_w' + k).value; alSave(); } });

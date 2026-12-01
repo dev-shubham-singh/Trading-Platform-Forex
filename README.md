@@ -318,3 +318,6 @@ Symbols > **Penny < 10**: every NSE stock whose last close is below Rs 10 and wh
 
 ### Tools menu
 Trade log, Flip SL, Partial + Secure, Profit lock, Multi-chart, Sync and Same symbol now live in one **Tools** drop-down in the toolbar (it turns orange while Flip SL, Partial + Secure or Profit lock is on), which frees room for the chart.
+
+## Sound alerts on the PC
+Every alert sent to Telegram (pivot touches, price, push count, scans, doji) is also spoken by the chart page: a loud three-pulse tone, then a voice such as "gold, S 1 touched, 15 minute pivot" (names: gold, silver, bitcoin, US oil, US 30, Nasdaq 100, Nifty 50...). Several alerts at once are read in one go. Alerts panel > **Sound alerts on this PC**: on/off (also the speaker button next to Alerts), volume slider, tone / voice, repeat 1-3, voice choice, and "stay quiet while minimised" for gaming. **Active hours** now have a time-zone choice (India, this PC, UTC, London, New York, Dubai, Singapore, Tokyo, Sydney) and apply to Telegram and sound; pivot-touch alerts now follow the window too. The page must be open and clicked once after loading (browser rule); the Windows volume still applies.
