@@ -455,7 +455,7 @@
   <div style="display:flex;gap:6px;align-items:center;margin:3px 0"><input id="alz_per" placeholder="other period, e.g. 90m, 6h" style="flex:1" title="Any other pivot period"><select id="alz_type" title="Pivot formula"></select></div>
   <div style="color:var(--muted);margin:2px 0"><b>3.</b> Levels below, then press + Add. Different symbol/period/levels? Change the ticks and press + Add again: every press adds its own rules and keeps the earlier ones.</div>
   <div id="alz_lv" style="display:flex;flex-wrap:wrap;gap:2px 8px;margin:4px 0;line-height:1.7"></div>
-  <div style="display:flex;gap:6px;align-items:center;margin:3px 0">Touch = within <input id="alz_tol" type="number" step="any" min="0" value="0.03" style="width:64px"><select id="alz_unit"><option value="pct">% of the level</option><option value="abs">price units</option></select></div>
+  <div style="display:flex;gap:6px;align-items:center;margin:3px 0">Touch = within <input id="alz_tol" type="number" step="any" min="0" value="0" style="width:64px"><select id="alz_unit"><option value="abs">price units (e.g. 0.5 = 50 cents on gold)</option><option value="pct">% of the level</option></select> <span style="color:var(--muted)">0 = only when price really reaches or crosses the level</span></div>
   <div style="display:flex;gap:6px;align-items:center;margin:3px 0"><select id="alz_rep"><option value="once">each level once per period</option><option value="again">again each time price comes back</option></select><input id="alz_shot" placeholder="picture: 1m" value="1m" style="width:70px" title="Timeframe of the candles in the picture, e.g. 1m, 5m, 1h"></div>
   <div style="display:flex;gap:6px;align-items:center;margin:3px 0"><button class="tool" id="alz_add">+ Add</button><span id="alz_msg" style="color:var(--muted)"></span></div>
   <div id="alz_list" style="margin-top:4px"></div>
@@ -4236,6 +4236,7 @@ ticker(() => { ALP.forEach(r => { if (r.on) alpRun(r); }); }, 6000);
    or more) with the chosen pivot formula, so they match the pivots on the chart. Price is polled every few seconds for every symbol
    in an active rule. A level counts as touched when price comes within the tolerance or crosses it between two looks. */
 let ALZ = store.get('gc_alz', []);
+ALZ.forEach(a => { if (a.unit === 'pct' && a.tol === 0.03) { a.tol = 0; a.unit = 'abs'; } });          // the old default (0.03 % = about 1 dollar on gold) was too loose
 const ALZFIRED = store.get('gc_alzfired', {});
 const alzState = {}, ZPIV = {}, ZQ = {}, ZMEMO = {};
 const alzSave = () => { store.set('gc_alz', ALZ); store.set('gc_alzfired', ALZFIRED); alUI(); };
@@ -4304,7 +4305,7 @@ async function alzFire(rule, cur, m, hits, price, prev) {
   const title = `${rule.sym}  ${names} touched${side}  price ${zFmt(price)}  (${rule.per} ${PIVOT_TYPES[rule.ptype] || ''} pivots)`;
   const img = rows ? alzShot(rule, rows, m, hits, price, title) : null;
   const lvl = ['R3', 'R2', 'R1', 'P', 'S1', 'S2', 'S3'].filter(n => m[n] != null).map(n => `${n} ${zFmt(m[n])}`).join('  ');
-  alFireImg(`📍 Pivot touch: ${rule.sym}  ${names}${side}\nPrice ${zFmt(price)}  |  ${rule.per} ${PIVOT_TYPES[rule.ptype] || ''} pivots\n${hits.map(n => `${n} = ${zFmt(m[n])}`).join('  ')}\n${lvl}`, img, `${spokenSym(rule.sym)}, ${hits.map(n => n.replace(/([RS])(\d)/, '$1 $2')).join(' and ')} touched${side}, ${spokenPer(rule.per)} pivot`);
+  alFireImg(`📍 Pivot touch: ${rule.sym}  ${names}${side}\nPrice ${zFmt(price)}  |  ${rule.per} ${PIVOT_TYPES[rule.ptype] || ''} pivots\n${hits.map(n => `${n} = ${zFmt(m[n])} (${zFmt(Math.abs(price - m[n]))} away)`).join('  ')}\n${lvl}`, img, `${spokenSym(rule.sym)}, ${hits.map(n => n.replace(/([RS])(\d)/, '$1 $2')).join(' and ')} touched${side}, ${spokenPer(rule.per)} pivot`);
 }
 async function alzCheck(r) {
   const st = alzState[r.id] || (alzState[r.id] = { prev: null, first: true, msg: '' });
@@ -4316,6 +4317,7 @@ async function alzCheck(r) {
   const per = ZMEMO[key].per, cur = per[per.length - 1];
   if (!cur) { st.msg = 'not enough history for this pivot period'; return; }
   st.msg = '';
+  if (st.per !== cur.start) { st.per = cur.start; st.prev = null; }                // the levels just moved to a new period: price did not cross anything
   const m = Object.fromEntries(cur.lv), price = q.status.bid, prev = st.prev, fired = ALZFIRED[r.id] || (ALZFIRED[r.id] = {});
   const hits = []; let near = null, nd = Infinity;
   for (const name of r.levels) {
@@ -4341,7 +4343,7 @@ async function alzRun() {
     for (const r of act) { try { await alzCheck(r); } catch (e) { (alzState[r.id] || (alzState[r.id] = {})).msg = 'could not check: ' + (e.message || e); } }
   } finally { alzBusy = false; if ($('alpop').style.display === 'block') alUI(); }
 }
-ticker(alzRun, 3000);
+ticker(alzRun, 1000);
 function alzResolve(t) {                                     // BTCUSD -> BTCUSDm etc.: exact, then ignoring case, then a single symbol that starts with it
   const all = (symbols || []).map(x => typeof x === 'string' ? x : x.name).filter(Boolean), u = t.toLowerCase();
   if (all.includes(t)) return t;

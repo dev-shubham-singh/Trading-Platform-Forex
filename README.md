@@ -321,3 +321,6 @@ Trade log, Flip SL, Partial + Secure, Profit lock, Multi-chart, Sync and Same sy
 
 ## Sound alerts on the PC
 Every alert sent to Telegram (pivot touches, price, push count, scans, doji) is also spoken by the chart page: a loud three-pulse tone, then a voice such as "gold, S 1 touched, 15 minute pivot" (names: gold, silver, bitcoin, US oil, US 30, Nasdaq 100, Nifty 50...). Several alerts at once are read in one go. Alerts panel > **Sound alerts on this PC**: on/off (also the speaker button next to Alerts), volume slider, tone / voice, repeat 1-3, voice choice, and "stay quiet while minimised" for gaming. **Active hours** now have a time-zone choice (India, this PC, UTC, London, New York, Dubai, Singapore, Tokyo, Sydney) and apply to Telegram and sound; pivot-touch alerts now follow the window too. The page must be open and clicked once after loading (browser rule); the Windows volume still applies.
+
+### Pivot touch: exact by default
+The touch distance now defaults to 0 (alert only when price really reaches or crosses the level; older rules that used the loose 0.03 % default were switched to 0). A wider distance is still available in price units or %. Price is checked every second, a level change at a new pivot period never counts as a crossing, and each alert lists how far price was from each level.
