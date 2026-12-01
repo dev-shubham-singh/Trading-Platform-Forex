@@ -4081,16 +4081,26 @@ function sndSpeak(text) {
     } catch (e) { res(); }
   });
 }
+function sndOn() {                                          // the newest saved setting wins, so a mute in ANY window silences every window
+  try { const c = JSON.parse(localStorage.getItem('gc_alcfg') || 'null'); if (c && typeof c.snd === 'boolean') ALC.snd = c.snd; } catch (e) { /* keep ours */ }
+  return !!ALC.snd;
+}
+function sndStop() { sndQ.length = 0; try { speechSynthesis.cancel(); } catch (e) { /* none */ } }
+window.addEventListener('storage', e => {                    // another window changed the alert settings
+  if (e.key !== 'gc_alcfg' || !e.newValue) return;
+  try { const c = JSON.parse(e.newValue); Object.assign(ALC, c); if (!c.snd) sndStop(); sndUI(); } catch (x) { /* ignore */ }
+});
 async function sndRun() {
-  while (sndQ.length) {
+  while (sndQ.length && sndOn()) {
     const phrase = sndQ.splice(0, 6).join('. ');           // alerts that arrive together are read out in one go
     if (ALC.sndBeep) await sndBeep();
-    if (ALC.sndSpeak) for (let i = 0; i < (+ALC.sndRep || 1); i++) await sndSpeak(phrase);
+    if (ALC.sndSpeak) for (let i = 0; i < (+ALC.sndRep || 1) && sndOn(); i++) await sndSpeak(phrase);
   }
+  if (!ALC.snd) sndStop();
   sndBusy = false;
 }
 function alSound(text, say) {
-  if (!ALC.snd || !alWinOpen('sound')) return;
+  if (!sndOn() || !alWinOpen('sound')) return;
   if (ALC.sndHidden && document.hidden) return;
   const t = say ? String(say) : sayClean(text); if (!t) return;
   sndQ.push(t); sndLast = { t: Date.now(), text: t };
@@ -4457,15 +4467,15 @@ $('al_forget').onclick = async () => { if (!confirm('Forget the Telegram bot on 
 $('al_win').onchange = () => { ALC.winOn = $('al_win').checked; alSave(); };
 $('al_wtz').onchange = () => { ALC.winTz = $('al_wtz').value; alSave(); };
 $('alz_once').onchange = () => { ALC.alzOnce = $('alz_once').checked; alSave(); };
-$('al_snd').onchange = () => { ALC.snd = $('al_snd').checked; sndUnlock(); alSave(); };
+$('al_snd').onchange = () => { ALC.snd = $('al_snd').checked; if (ALC.snd) sndUnlock(); else sndStop(); alSave(); sndUI(); };
 $('al_sndvol').oninput = () => { ALC.sndVol = +$('al_sndvol').value; $('al_sndv').textContent = ALC.sndVol; store.set('gc_alcfg', ALC); };
 $('al_sndbeep').onchange = () => { ALC.sndBeep = $('al_sndbeep').checked; alSave(); };
 $('al_sndspeak').onchange = () => { ALC.sndSpeak = $('al_sndspeak').checked; alSave(); };
 $('al_sndrep').onchange = () => { ALC.sndRep = +$('al_sndrep').value; alSave(); };
 $('al_sndhid').onchange = () => { ALC.sndHidden = $('al_sndhid').checked; alSave(); };
 $('al_sndvoice').onchange = () => { ALC.sndVoice = $('al_sndvoice').value; alSave(); };
-$('al_sndtest').onclick = () => { sndUnlock(); const w = ALC.snd; ALC.snd = true; alSound('', `${spokenSym(symbol)}, S 1 touched, 15 minute pivot. This is a test`); ALC.snd = w; };
-$('sndbtn').onclick = () => { ALC.snd = !ALC.snd; sndUnlock(); alSave(); sndUI(); };
+$('al_sndtest').onclick = () => { sndUnlock(); if (!ALC.snd) { tbNote('Sound is off. Turn it on to hear the test.', 'pl-dn'); return; } alSound('', `${spokenSym(symbol)}, S 1 touched, 15 minute pivot. This is a test`); };
+$('sndbtn').onclick = () => { ALC.snd = !ALC.snd; if (ALC.snd) sndUnlock(); else sndStop(); alSave(); sndUI(); };
 if (window.speechSynthesis) speechSynthesis.onvoiceschanged = () => { if ($('alpop').style.display === 'block') alUI(); };
 sndUI();
 $('al_wpush').onchange = () => { ALC.winPush = $('al_wpush').checked; alSave(); };
