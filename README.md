@@ -330,3 +330,6 @@ Pivot touch alerts have a **One alert only per level in each pivot period** tick
 
 ## Faster symbol switching
 When you change symbol or interval the candles are drawn first; the indicators (pivots, MACD, VWAP, Renko overlay, etc.) are then filled in small slices so the page never freezes. Quick switches only finish the last one, and the last 3 charts are kept for 90 s so switching back is instant.
+
+## How the page is organised (no change in what it does)
+`chart.html` now holds only the page layout. The style sheet is `static/chart.css` and the program is `static/01-core.js` ... `static/30-replay.js`, joined in name order by the server into one compressed `/static/app.js` (they share one global scope, exactly like the old single script). `webstatic.py` does this for both servers; a new part just needs a name like `31-something.js`. A function that is *called* while the page loads must live in the same or an earlier part than the one that calls it (see the note at the end of `01-core.js`). `check_web.py` checks every part and the joined program.

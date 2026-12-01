@@ -26,6 +26,7 @@ import re
 import secrets
 import sys
 import threading
+import webstatic
 import time
 import urllib.request
 import webbrowser
@@ -1310,6 +1311,8 @@ def make_handler():
                     except Exception as e:
                         state["err"] = f"Login failed: {e}"
                     return self.redirect("/")
+                if url.path.startswith("/static/") and webstatic.serve(self, url.path):
+                    return
                 if url.path == "/lightweight-charts.js":
                     lib = library_bytes()
                     if lib is None:

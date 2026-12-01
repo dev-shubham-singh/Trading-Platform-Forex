@@ -29,6 +29,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+import webstatic
+
 import numpy as np
 import pandas as pd
 
@@ -1511,6 +1513,8 @@ def make_handler(default_sym):
                 return self.js({"enabled": bool(t and t.cfg.get("enabled", True)), "dir": str(TRADE_LOG_DIR), "visible": chart_visible(),
                                 "recent": t.recent() if t else [], "format": t.cfg.get("format") if t else "png"})
             try:
+                if url.path.startswith("/static/") and webstatic.serve(self, url.path):
+                    return
                 if url.path == "/lightweight-charts.js":
                     lib = library_bytes()
                     if lib is None:
