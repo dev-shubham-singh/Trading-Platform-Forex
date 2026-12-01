@@ -302,3 +302,9 @@ Levels use the symbol's own candles (1 minute, or 1 hour for periods of 4h+), so
 
 ### Renko overlay: locked brick size
 For ATR and "candles per brick" modes the brick size is worked out once and kept (3 significant digits), so the bricks no longer change with every new candle. Untick **Lock size** for a live size; **Recalc** works it out again from the candles loaded now. It is recalculated by itself when the symbol, timeframe, ATR length/multiplier or ATR candles change.
+
+### Stay in drawing mode
+The lock button at the top of the drawing tools keeps the chosen tool after each drawing (draw many trend lines / boxes / horizontal lines in a row). Esc or the cursor tool ends it. The setting is remembered. Risk/reward tools always return to the cursor.
+
+### Pivots keep themselves current
+Every second the page checks that each pivot indicator is drawn up to the newest candle and that its newest period is the current one; if not (new period, slow data, lost update) it redraws, no refresh needed. On Renko / second / tick charts the minute candles behind the pivots are topped up every 20 s.
