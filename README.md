@@ -327,3 +327,6 @@ The touch distance now defaults to 0 (alert only when price really reaches or cr
 
 ### One alert per level, one window speaks
 Pivot touch alerts have a **One alert only per level in each pivot period** tick (on by default): no repeats however often price touches the level again; untick it to repeat only after price has moved away by the "% of the level" you set. Because the chart page can be open in several windows or grid tiles, one window now does the watching (grid tiles never do), and the same alert from two windows within 20 seconds is sent / spoken once. The voice repeat default is now 1.
+
+## Faster symbol switching
+When you change symbol or interval the candles are drawn first; the indicators (pivots, MACD, VWAP, Renko overlay, etc.) are then filled in small slices so the page never freezes. Quick switches only finish the last one, and the last 3 charts are kept for 90 s so switching back is instant.

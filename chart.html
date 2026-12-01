@@ -3800,6 +3800,9 @@ function syncControls() {
   applyInvert();
 }
 function saveView() { store.set('gc_view' + WK, { symbol, ctype, tf, vc: volCandles }); }
+const BARCACHE = new Map();                                     // last few time-chart bar sets (key = request), reused for 90 s when you switch back
+let curKey = '', curKeyT = 0, loadingInds = false;
+const yieldUI = () => new Promise(r => requestAnimationFrame(() => setTimeout(r, 0)));
 async function load() {
   if (!KEEP_IND && lastTf && lastTf !== tf) swapTfInds(lastTf, tf);
   lastTf = tf;
@@ -3807,14 +3810,20 @@ async function load() {
   syncControls();
   if (RP.on) replayPause();                        // replay: don't step while the new candles load
   const id = ++reqId;
+  if (raw.length && curKey && kind === 'time') BARCACHE.set(curKey, { t: curKeyT, bars: raw, cnt: tickCnt });     // keep the chart we leave: coming back to it is instant
+  while (BARCACHE.size > 3) BARCACHE.delete(BARCACHE.keys().next().value);
+  loadingInds = false;
   raw = []; ha = []; flowReset(); for (const k in LTF) delete LTF[k];
   $('msg').style.display = 'flex';
   $('msg').textContent = kind === 'time' && tfSec >= 60 && tfSec % 60 === 0 ? `Loading ${symbol} bars from ${SRC}...`
     : `Loading ${symbol} ticks... (the first time for a symbol can take a few seconds)`;
   try {
-    const j = await fetchJ(query(), 90000);
+    const key = query(), hit = kind === 'time' && !RP.on && key !== curKey ? BARCACHE.get(key) : null;
+    if (hit) BARCACHE.delete(key);
+    const j = hit && Date.now() - hit.t < 90000 ? { bars: hit.bars, cnt: hit.cnt, status: status, cached: true } : await fetchJ(key, 90000);
     if (id !== reqId) return;
     if (j.error) { $('msg').textContent = j.error; return; }
+    curKey = key; curKeyT = Date.now();
     if (isSecs() && secHours > 0 && j.bars.length) {           // also trim here, so it works even if the server window is an older version
       const cut = j.bars[j.bars.length - 1][0] - secHours * 3600; let lo = 0, hi = j.bars.length;
       while (lo < hi) { const m = (lo + hi) >> 1; if (j.bars[m][0] < cut) lo = m + 1; else hi = m; }
@@ -3825,14 +3834,25 @@ async function load() {
     ha = []; tickCnt = j.cnt || 0; buildFrom(0);
     if (kind === 'renko' && rWick && j.wick !== true) tbNote('Renko wicks need the new server: close the black server window, start it again, then reload this page.', 'pl-dn');
     showBars(null);
-    inds.forEach(fullData);
-    refreshBos(); lastClosedCount = ha.length - 1;
-    if (RP.on) rpStatus(); else setStatus(j.status);
-    hoverIdx = null; legend(null); bump();
-    setTimeout(flowTick, 50);
+    lastClosedCount = ha.length - 1;
+    if (RP.on) rpStatus(); else if (!j.cached) setStatus(j.status);
     const n = ha.length;
     if (n) ts.setVisibleLogicalRange({ from: Math.max(0, n - 150), to: n + 10 });
     $('msg').style.display = n ? 'none' : 'flex';
+    hoverIdx = null; bump();
+    /* The candles are on screen now. The indicators are filled in a few at a time, letting the browser draw between them, so
+       the page never freezes for seconds when a symbol with a lot of history is opened. */
+    loadingInds = true;
+    await yieldUI(); if (id !== reqId) return;
+    let t0 = performance.now();
+    for (const ind of inds) {
+      try { fullData(ind); } catch (e) { console.warn('indicator', ind.type, e); }
+      if (performance.now() - t0 > 25) { await yieldUI(); if (id !== reqId) return; t0 = performance.now(); }
+    }
+    refreshBos(); lastClosedCount = ha.length - 1;
+    loadingInds = false;
+    legend(null); bump();
+    setTimeout(flowTick, 50);
     if (!n) $('msg').textContent = kind === 'renko' || kind === 'kagi'
       ? `No ${ctype === 'renko' ? 'bricks' : 'columns'} yet. Price hasn't moved ${fmt(box)} in the loaded ticks; try a smaller size.`
       : SRC === 'MT5' ? 'No candles returned. Is the market open and MT5 logged in?'
@@ -3848,7 +3868,7 @@ async function load() {
 }
 
 async function poll() {
-  if (!raw.length || RP.on) return;                             // replay: no live candles
+  if (!raw.length || RP.on || loadingInds) return;                             // replay: no live candles
   if (polling && Date.now() - pollAt < 20000) return;
   polling = true; pollAt = Date.now();
   const id = reqId, since = raw[raw.length - 1][0];
@@ -3864,7 +3884,7 @@ async function poll() {
       if (c[0] === lastT) { raw[raw.length - 1] = c; if (first < 0) first = raw.length - 1; }
       else if (c[0] > lastT) { raw.push(c); if (first < 0) first = raw.length - 1; }
     }
-    if (first >= 0) applyNewBars(first);
+    if (first >= 0) { applyNewBars(first); curKeyT = Date.now(); }
     staleCheck();
   } catch (e) { pollDiag.err = String((e && e.message) || e).slice(0, 120); console.warn('poll:', e); }     // server busy or restarting: next poll retries
   finally { polling = false; }
