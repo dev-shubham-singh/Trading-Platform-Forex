@@ -457,8 +457,7 @@
   <div id="alz_lv" style="display:flex;flex-wrap:wrap;gap:2px 8px;margin:4px 0;line-height:1.7"></div>
   <div style="display:flex;gap:6px;align-items:center;margin:3px 0">Touch = within <input id="alz_tol" type="number" step="any" min="0" value="0" style="width:64px"><select id="alz_unit"><option value="abs">price units (e.g. 0.5 = 50 cents on gold)</option><option value="pct">% of the level</option></select> <span style="color:var(--muted)">0 = only when price really reaches or crosses the level</span></div>
   <label style="display:flex;gap:6px;align-items:center;margin:3px 0"><input type="checkbox" id="alz_once"> One alert only per level in each pivot period (no repeats, no matter how often price touches it again)</label>
-  <div style="display:flex;gap:6px;align-items:center;margin:3px 0">If not ticked, repeat only after price has moved away by <input id="alz_rearm" type="number" step="any" min="0" style="width:60px">% of the level</div>
-  <div style="display:flex;gap:6px;align-items:center;margin:3px 0"><select id="alz_rep"><option value="once">each level once per period</option><option value="again">again each time price comes back</option></select><input id="alz_shot" placeholder="picture: 1m" value="1m" style="width:70px" title="Timeframe of the candles in the picture, e.g. 1m, 5m, 1h"></div>
+  <div style="display:flex;gap:6px;align-items:center;margin:3px 0"><input id="alz_shot" placeholder="picture: 1m" value="1m" style="width:70px" title="Timeframe of the candles in the picture, e.g. 1m, 5m, 1h"></div>
   <div style="display:flex;gap:6px;align-items:center;margin:3px 0"><button class="tool" id="alz_add">+ Add</button><span id="alz_msg" style="color:var(--muted)"></span></div>
   <div id="alz_list" style="margin-top:4px"></div>
   <div class="th" style="margin:8px 0 4px">Last alerts</div>
@@ -3976,7 +3975,7 @@ $('latest').onclick = () => ts.scrollToRealTime();
 /* ---------------- Telegram alerts ----------------
    The page decides when to alert (price levels, push-count signals, scan results), takes the screenshot and hands it to the
    chart server, which sends it to your Telegram bot (tg_alerts.py). It only works while the chart page is open. */
-const ALC = Object.assign({ price: true, push: true, scan: true, shot: true, pushMin: 1, winOn: false, winFrom: '09:00', winTo: '23:30', winPush: true, winPrice: false, winTz: 'Asia/Kolkata', snd: true, sndVol: 100, sndSpeak: true, sndBeep: true, sndRep: 1, sndVoice: '', sndHidden: false, alzOnce: true, alzRearm: 0.05 }, store.get('gc_alcfg', {}))
+const ALC = Object.assign({ price: true, push: true, scan: true, shot: true, pushMin: 1, winOn: false, winFrom: '09:00', winTo: '23:30', winPush: true, winPrice: false, winTz: 'Asia/Kolkata', snd: true, sndVol: 100, sndSpeak: true, sndBeep: true, sndRep: 1, sndVoice: '', sndHidden: false, alzOnce: true }, store.get('gc_alcfg', {}))
 if (!ALC.sndv2) { ALC.sndv2 = true; ALC.sndRep = 1; store.set('gc_alcfg', ALC); }          // the voice was set to repeat twice before;
 /* Active hours in India time (IST = UTC + 5:30, whatever time zone the PC is set to). Doji alerts always follow the window;
    push-count and price alerts follow it when ticked. Outside the window nothing is sent, and the watchers start again by themselves. */
@@ -4352,7 +4351,7 @@ async function alzCheck(r) {
     if (d < nd) { nd = d; near = `${name} ${zFmt(L)}`; }
     const hit = d <= tol || (prev != null && (prev - L) * (price - L) < 0), k = cur.start + '|' + name;
     if (hit) { if (!fired[k]) { fired[k] = Date.now(); if (!st.first) hits.push(name); } }
-    else if (rep === 'again' && fired[k] && d > Math.max(tol * 3, Math.abs(L) * ALC.alzRearm / 100)) delete fired[k];
+    else if (rep === 'again' && fired[k] && d > Math.max(tol * 3, Math.abs(L) * 0.05 / 100)) delete fired[k];
   }
   st.prev = price; st.price = zFmt(price); st.near = near; st.first = false;
   st.tip = ['R3', 'R2', 'R1', 'P', 'S1', 'S2', 'S3'].filter(n => m[n] != null).map(n => `${n} ${zFmt(m[n])}`).join('  ');
@@ -4404,7 +4403,7 @@ function alUI() {
   $('al_pmin').value = ALC.pushMin;
   $('al_win').checked = !!ALC.winOn; $('al_wfrom').value = ALC.winFrom; $('al_wto').value = ALC.winTo; $('al_wpush').checked = !!ALC.winPush; $('al_wprice').checked = !!ALC.winPrice;
   $('al_wtz').innerHTML = AL_TZ.map(([v, l]) => `<option value="${v}">${l}</option>`).join(''); $('al_wtz').value = ALC.winTz;
-  $('alz_once').checked = ALC.alzOnce !== false; $('alz_rearm').value = ALC.alzRearm; $('al_snd').checked = !!ALC.snd; $('al_sndvol').value = ALC.sndVol; $('al_sndv').textContent = ALC.sndVol; $('al_sndbeep').checked = !!ALC.sndBeep; $('al_sndspeak').checked = !!ALC.sndSpeak;
+  $('alz_once').checked = ALC.alzOnce !== false; $('al_snd').checked = !!ALC.snd; $('al_sndvol').value = ALC.sndVol; $('al_sndv').textContent = ALC.sndVol; $('al_sndbeep').checked = !!ALC.sndBeep; $('al_sndspeak').checked = !!ALC.sndSpeak;
   $('al_sndrep').value = String(ALC.sndRep); $('al_sndhid').checked = !!ALC.sndHidden; sndUI();
   { const vs = (window.speechSynthesis ? speechSynthesis.getVoices() : []), cur = ALC.sndVoice;
     $('al_sndvoice').innerHTML = '<option value="">Default voice</option>' + vs.map(v => `<option value="${esc(v.name)}">${esc(v.name)} (${esc(v.lang)})</option>`).join(''); $('al_sndvoice').value = cur; }
@@ -4438,7 +4437,6 @@ $('al_forget').onclick = async () => { if (!confirm('Forget the Telegram bot on 
 $('al_win').onchange = () => { ALC.winOn = $('al_win').checked; alSave(); };
 $('al_wtz').onchange = () => { ALC.winTz = $('al_wtz').value; alSave(); };
 $('alz_once').onchange = () => { ALC.alzOnce = $('alz_once').checked; alSave(); };
-$('alz_rearm').onchange = () => { const v = Number($('alz_rearm').value); if (v >= 0) { ALC.alzRearm = v; alSave(); } };
 $('al_snd').onchange = () => { ALC.snd = $('al_snd').checked; sndUnlock(); alSave(); };
 $('al_sndvol').oninput = () => { ALC.sndVol = +$('al_sndvol').value; $('al_sndv').textContent = ALC.sndVol; store.set('gc_alcfg', ALC); };
 $('al_sndbeep').onchange = () => { ALC.sndBeep = $('al_sndbeep').checked; alSave(); };
@@ -4511,7 +4509,7 @@ $('alz_add').onclick = async () => {
   let n = 0;
   okSyms.forEach(sy => pers.forEach(p => {
     const per = parseIv(p).label, levels = lv.slice().sort((a, b) => (b[0] === 'R' ? 1 : 0) - (a[0] === 'R' ? 1 : 0) || a.localeCompare(b));
-    const rule = { id: String(Date.now()) + Math.floor(Math.random() * 999), sym: sy, per, ptype: $('alz_type').value, levels, tol, unit: $('alz_unit').value, rep: $('alz_rep').value, shot: ($('alz_shot').value.trim() || '1m'), on: true };
+    const rule = { id: String(Date.now()) + Math.floor(Math.random() * 999), sym: sy, per, ptype: $('alz_type').value, levels, tol, unit: $('alz_unit').value, rep: 'again', shot: ($('alz_shot').value.trim() || '1m'), on: true };
     if (!ALZ.some(a => a.sym === sy && a.per === per && a.ptype === rule.ptype && a.levels.join() === levels.join())) { ALZ.push(rule); n++; }
   }));
   $('alz_per').value = ''; alzSelSym.clear(); alzSelPer.clear(); alzFill();
