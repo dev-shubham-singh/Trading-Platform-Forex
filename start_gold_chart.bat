@@ -14,7 +14,7 @@ if errorlevel 1 (
 )
 
 echo Installing / checking libraries (first run takes a minute)...
-%PY% -m pip install --quiet --disable-pip-version-check MetaTrader5 pandas numpy
+%PY% -m pip install --quiet --disable-pip-version-check MetaTrader5 pandas numpy pillow
 if errorlevel 1 (
     echo.
     echo Library install failed. Copy the message above and share it.
