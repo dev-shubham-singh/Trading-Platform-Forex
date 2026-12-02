@@ -737,12 +737,14 @@ function drawKagi() {
 function drawPivots(pw) {
   const r = ts.getVisibleLogicalRange(); if (!r || !raw.length) return;
   const tFrom = l2t(r.from), tTo = l2t(r.to);
+  const dFrom = raw[0][5], dTo = raw[raw.length - 1][5];            // the loaded candles: pivots belong to them, not to the empty space before them
   ctx.font = '11px sans-serif'; ctx.textBaseline = 'bottom';
   inds.filter(i => (i.type === 'pivot' || i.type === 'pdhl') && i.visible !== false && i.piv && i.piv.length && !i.pivWarn).forEach(ind => {
     const list = ind.history ? ind.piv : ind.piv.slice(-1);
     for (const p of list) {
       if (p.end < tFrom || p.start > tTo) continue;
-      const xa = l2x(t2l(p.start) - 0.5), xb = l2x(t2l(p.end) - 0.5);
+      if (p.end <= dFrom || p.start > dTo) continue;                 // no loaded candles in this period: choose a longer window (12 hours, All loaded...) to see more
+      const xa = l2x(t2l(Math.max(p.start, dFrom)) - 0.5), xb = l2x(t2l(p.end) - 0.5);
       if (xa == null || xb == null) continue;
       const x0 = Math.max(0, xa), x1 = Math.min(pw, xb);
       if (x1 - x0 < 1) continue;
