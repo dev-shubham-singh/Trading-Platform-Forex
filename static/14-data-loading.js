@@ -35,7 +35,12 @@ function syncControls() {
 }
 function saveView() { store.set('gc_view' + WK, { symbol, ctype, tf, vc: volCandles }); }
 const BARCACHE = new Map();                                     // last few time-chart bar sets (key = request), reused for 90 s when you switch back
-let curKey = '', curKeyT = 0, loadingInds = false;
+let curKey = '', curKeyT = 0, loadingInds = false, loadCtl = null;
+function clearIndData() {
+  try { series.setMarkers([]); } catch (e) { /* none */ }
+  inds.forEach(ind => (ind.series || []).forEach(s => { try { s.setData([]); } catch (e) { /* none */ } }));
+  inds.forEach(ind => { ind.piv = []; ind.pivCount = 0; ind.drawT = null; });
+}
 const yieldUI = () => new Promise(r => requestAnimationFrame(() => setTimeout(r, 0)));
 async function load() {
   if (!KEEP_IND && lastTf && lastTf !== tf) swapTfInds(lastTf, tf);
@@ -47,14 +52,17 @@ async function load() {
   if (raw.length && curKey && kind === 'time') BARCACHE.set(curKey, { t: curKeyT, bars: raw, cnt: tickCnt });     // keep the chart we leave: coming back to it is instant
   while (BARCACHE.size > 3) BARCACHE.delete(BARCACHE.keys().next().value);
   loadingInds = false;
+  try { if (loadCtl) loadCtl.abort(); } catch (e) { /* already done */ }       // the chart we are leaving no longer needs its answer: frees the connection and the server thread
+  loadCtl = new AbortController();
   raw = []; ha = []; flowReset(); for (const k in LTF) delete LTF[k];
+  clearIndData();                                                   // no lines of the old symbol / timeframe stay on screen while the new ones load
   $('msg').style.display = 'flex';
   $('msg').textContent = kind === 'time' && tfSec >= 60 && tfSec % 60 === 0 ? `Loading ${symbol} bars from ${SRC}...`
     : `Loading ${symbol} ticks... (the first time for a symbol can take a few seconds)`;
   try {
     const key = query(), hit = kind === 'time' && !RP.on && key !== curKey ? BARCACHE.get(key) : null;
     if (hit) BARCACHE.delete(key);
-    const j = hit && Date.now() - hit.t < 90000 ? { bars: hit.bars, cnt: hit.cnt, status: status, cached: true } : await fetchJ(key, 90000);
+    const j = hit && Date.now() - hit.t < 90000 ? { bars: hit.bars, cnt: hit.cnt, status: status, cached: true } : await fetchJ(key, 90000, loadCtl.signal);
     if (id !== reqId) return;
     if (j.error) { $('msg').textContent = j.error; return; }
     curKey = key; curKeyT = Date.now();

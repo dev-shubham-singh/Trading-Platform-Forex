@@ -32,9 +32,10 @@ function sessionsInView(ind) {              // day sessions overlapping the visi
 }
 async function getJSON(url) { const r = await fetch(url); return r.json(); }
 /* A request that never answers must not freeze the chart: give up after `ms` so the next poll can try again. */
-async function fetchJ(url, ms = 15000) {
-  const c = new AbortController(), t = setTimeout(() => c.abort(), ms);
-  try { return await (await fetch(url, { signal: c.signal })).json(); } finally { clearTimeout(t); }
+async function fetchJ(url, ms = 15000, cancel) {       // `cancel` (an AbortSignal) lets the caller drop the request early
+  const c = new AbortController(), t = setTimeout(() => c.abort(), ms), stop = () => c.abort();
+  if (cancel) { if (cancel.aborted) c.abort(); else cancel.addEventListener('abort', stop); }
+  try { return await (await fetch(url, { signal: c.signal })).json(); } finally { clearTimeout(t); if (cancel) cancel.removeEventListener('abort', stop); }
 }
 async function flowTick() {
   if (FLOW.busy || !raw.length) return;

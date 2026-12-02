@@ -219,20 +219,30 @@ class TickStore:
 
 
 STORES, STORES_LOCK = {}, threading.Lock()
+STORES_KEEP = 4            # symbols whose ticks stay in memory (the one on screen + the last few); each is days of ticks
+STORE_BUILD = {}           # symbol -> lock: one load of a symbol's ticks at a time
 
 
 def store_for(sym):
     with STORES_LOCK:
         st = STORES.get(sym)
+        bl = None if st else STORE_BUILD.setdefault(sym, threading.Lock())
     if st is None:
-        st = TickStore(sym)
-        with STORES_LOCK:
-            st = STORES.setdefault(sym, st)
+        # Several requests for a symbol that is not loaded yet (the page's retry, live updates, order flow, the alert scanner)
+        # used to each load its own 3 days of ticks at the same moment: lots of memory and the MT5 link jammed. Now the
+        # first one loads, the others wait for it and use the same result.
+        with bl:
+            with STORES_LOCK:
+                st = STORES.get(sym)
+            if st is None:
+                st = TickStore(sym)
+                with STORES_LOCK:
+                    STORES[sym] = st
     st.last_used = time.time()
     with STORES_LOCK:                                  # a scan of hundreds of symbols must not keep days of ticks for each one
-        if len(STORES) > 8:
-            idle = sorted((s for s in STORES.values() if time.time() - s.last_used > 30), key=lambda s: s.last_used)
-            for s in idle[:len(STORES) - 8]:
+        if len(STORES) > STORES_KEEP:
+            idle = sorted((s for s in STORES.values() if s is not st and time.time() - s.last_used > 20), key=lambda s: s.last_used)
+            for s in idle[:len(STORES) - STORES_KEEP]:
                 STORES.pop(s.sym, None)
     return st
 
@@ -402,7 +412,7 @@ def builder_for(sym, kind, p, wm=0.0):
             bd = {"time": TimeBuilder, "tick": TickBuilder, "renko": RenkoBuilder, "renkow": lambda b: RenkoBuilder(b, True, wm), "kagi": KagiBuilder}[kind](p)
             bd.lock = threading.Lock()
             BUILDERS[key] = bd
-            if len(BUILDERS) > 10:                     # forget the oldest charts
+            if len(BUILDERS) > 6:                      # forget the oldest charts
                 BUILDERS.pop(next(iter(BUILDERS)))
         bd.last = time.time()
         if len(BUILDERS) > 3:                          # charts nobody has asked for in 10 minutes give their memory back

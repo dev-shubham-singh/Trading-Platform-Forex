@@ -333,3 +333,9 @@ When you change symbol or interval the candles are drawn first; the indicators (
 
 ## How the page is organised (no change in what it does)
 `chart.html` now holds only the page layout. The style sheet is `static/chart.css` and the program is `static/01-core.js` ... `static/30-replay.js`, joined in name order by the server into one compressed `/static/app.js` (they share one global scope, exactly like the old single script). `webstatic.py` does this for both servers; a new part just needs a name like `31-something.js`. A function that is *called* while the page loads must live in the same or an earlier part than the one that calls it (see the note at the end of `01-core.js`). `check_web.py` checks every part and the joined program.
+
+## Switching symbol / timeframe: what keeps it smooth
+- The old symbol's indicator lines are cleared the moment you switch, so lines of the previous symbol or timeframe never stay on screen.
+- The request for the chart you left is cancelled (frees the browser connection and the server thread).
+- The pivot self-check never runs while a chart is loading, and backs off if it is slow.
+- Server: when several requests ask for a symbol that is not loaded yet, only one loads its ticks (the others wait and share it). Ticks of the last 4 symbols stay in memory (`STORES_KEEP`), chart builders of the last 6.

@@ -501,7 +501,7 @@ function refreshPivots() {
 const PIVTRY = { k: '', n: 0 };
 setInterval(() => {
   try {
-    if (!raw.length || document.hidden) return;
+    if (!raw.length || document.hidden || loadingInds || $('msg').style.display !== 'none' || Date.now() < (PIVTRY.hold || 0)) return;
     let need = false;
     inds.forEach(i => {
       if (i.type !== 'pivot' && i.type !== 'pdhl') return;
@@ -519,7 +519,7 @@ setInterval(() => {
       if (nopiv) { const k = symbol + tf + raw.length + i.iv; if (PIVTRY.k !== k) { PIVTRY.k = k; PIVTRY.n = 0; } if (PIVTRY.n++ < 3) need = true; }
       else if (waiting || empty) need = true;
     });
-    if (need) { refreshPivots(); bump(); legend(null); }
+    if (need) { const t0 = performance.now(); refreshPivots(); bump(); legend(null); const d = performance.now() - t0; if (d > 100) PIVTRY.hold = Date.now() + d * 8; }
   } catch (e) { /* try again next time */ }
 }, 1000);
 function tailPivots(first) {                // live: extend the lines to new bars, redraw fully at a new period

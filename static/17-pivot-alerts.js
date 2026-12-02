@@ -36,9 +36,10 @@ async function zPivRows(sym, T) {
 function alzShot(rule, rows, lv, hits, price, title) {          // picture: candles of the chosen timeframe with the watched levels, the touched ones bold
   const div = document.createElement('div'); div.style.cssText = 'position:fixed;left:-12000px;top:0;width:1000px;height:540px';
   document.body.appendChild(div);
+  let c = null;
   try {
     if (!LightweightCharts.createChart) return null;
-    const c = LightweightCharts.createChart(div, {
+    c = LightweightCharts.createChart(div, {
       width: 1000, height: 540, layout: { background: { type: 'solid', color: TH().bg }, textColor: TH().text, fontSize: 12 },
       grid: { vertLines: { color: TH().grid }, horzLines: { color: TH().grid } }, rightPriceScale: { borderColor: TH().border },
       timeScale: { borderColor: TH().border, timeVisible: true, secondsVisible: false, rightOffset: 4, barSpacing: 9,
@@ -62,7 +63,7 @@ function alzShot(rule, rows, lv, hits, price, title) {          // picture: cand
     x.font = `600 ${fs}px sans-serif`; x.fillStyle = 'rgba(0,0,0,.65)'; x.fillRect(0, 0, w, fs * 2.1);
     x.fillStyle = '#fff'; x.textBaseline = 'middle'; x.fillText(title.slice(0, 150), 10 * k, fs * 1.05);
     c.remove(); return out.toDataURL('image/png').split(',')[1];
-  } catch (e) { try { div.remove(); } catch (z) { /* nothing */ } return null; } finally { div.remove(); }
+  } catch (e) { return null; } finally { try { if (c) c.remove(); } catch (z) { /* nothing */ } div.remove(); }
 }
 async function alzFire(rule, cur, m, hits, price, prev) {
   const iv = parseIv(rule.shot || '1m'), sv = iv && iv.kind === 'time' ? iv : parseIv('1m');
