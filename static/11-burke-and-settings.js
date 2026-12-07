@@ -787,6 +787,9 @@ function renderPanel() {
       `<label title="Show the SMMA and EMA lines. Untick to see only the candle colours."><input type="checkbox" data-k="lines" ${ind.lines !== false ? 'checked' : ''}> Show lines</label>` +
       `<label title="Candle colour while the main line is above the other">Up <input type="color" data-k="cUp" value="${ind.cUp}"></label>` +
       `<label title="Candle colour while the main line is below the other">Down <input type="color" data-k="cDn" value="${ind.cDn}"></label>` +
+      `<label title="Candles that touch the SMMA or EMA line (high to low range crosses it) get that line's touch colour instead of green/red, until a candle no longer touches"><input type="checkbox" data-k="touch" ${ind.touch !== false ? 'checked' : ''}> Touch colours</label>` +
+      `<label title="Candle colour while touching the SMMA">SMMA touch <input type="color" data-k="tSm" value="${ind.tSm || '#e040fb'}"></label>` +
+      `<label title="Candle colour while touching the EMA">EMA touch <input type="color" data-k="tEm" value="${ind.tEm || '#ffb300'}"></label>` +
       `<label>SMMA line <input type="color" data-k="cSm" value="${ind.cSm}"></label>` +
       `<label>EMA line <input type="color" data-k="cEm" value="${ind.cEm}"></label>` +
       `<label>Width <select data-k="width">${[1, 2, 3, 4].map(w => `<option ${w == ind.width ? 'selected' : ''}>${w}</option>`).join('')}</select></label>` +

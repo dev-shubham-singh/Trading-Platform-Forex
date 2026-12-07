@@ -4,7 +4,7 @@ const SW_TFS = ['5s', '15s', '30s', '1m', '3m', '5m', '15m', '30m', '1h', '4h'];
 const IND_DEFAULTS = {
   ema: { len: 21, color: '#f7c948' }, smma: { len: 50, color: '#e040fb', paint: false, pcUp: '#26a69a', pcDn: '#ef5350' },
   sma: { len: 20, color: '#26c6da' },
-  xover: { smLen: 50, emLen: 200, main: 'smma', paint: true, lines: true, cUp: '#26a69a', cDn: '#ef5350', cSm: '#e040fb', cEm: '#f7c948', width: 2 }, bb: { len: 20, mult: 2, color: '#2962ff' },
+  xover: { smLen: 50, emLen: 200, main: 'smma', paint: true, lines: true, cUp: '#26a69a', cDn: '#ef5350', cSm: '#e040fb', cEm: '#f7c948', width: 2, touch: true, tSm: '#e040fb', tEm: '#ffb300' }, bb: { len: 20, mult: 2, color: '#2962ff' },
   bos: { level: 'wick', show: 'flips', boxes: true, trend: true, sellColor: '#ef5350', buyColor: '#26a69a' },
   pivot: { iv: '15m', ptype: 'traditional', nlev: 3, labels: true, prices: true, history: true, fit: true,
            cP: '#f7c948', cR: '#ef5350', cS: '#26a69a', width: 1 },

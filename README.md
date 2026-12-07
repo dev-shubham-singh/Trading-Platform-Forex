@@ -345,3 +345,4 @@ Indicators > **SMMA / EMA cross candles**. Pick the SMMA length (default 50) and
 Every candle is green while the main line is above the other and red while it is below, so the colour only changes at a crossover and all
 candles between two crossovers share one colour (body, wick and border). Options: HA or real close, colour candles on/off, show lines on/off
 (candle colours only), colours, line width, and the usual higher-timeframe option. The legend shows the current colour and since when.
+The crossover indicator also has **Touch colours**: a candle whose high-low range touches the SMMA line (or the EMA line) is painted that line's touch colour instead of green/red; the next candle that does not touch goes back to green/red. If both lines are touched, the main line's colour wins. Each touch colour can be changed or the option switched off.

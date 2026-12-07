@@ -110,7 +110,12 @@ function painter() {
 function paintBar(b, i, p) {
   if (p && p.type === 'xover') {                       // crossover: the colour is the side the main line is on
     const s = p.st ? p.st[i] : 0; if (!s) return b;
-    const c = s > 0 ? (p.cUp || '#26a69a') : (p.cDn || '#ef5350');
+    let c = s > 0 ? (p.cUp || '#26a69a') : (p.cDn || '#ef5350');
+    if (p.touch !== false) {                          // a candle that touches a line gets that line's colour (the main line wins if it touches both)
+      const hit = v => v === v && b.low <= v && v <= b.high, tS = hit(p.vals[0][i]), tE = hit(p.vals[1][i]);
+      if (tS && tE) c = p.main === 'ema' ? (p.tEm || '#ffb300') : (p.tSm || '#e040fb');
+      else if (tS) c = p.tSm || '#e040fb'; else if (tE) c = p.tEm || '#ffb300';
+    }
     return { time: b.time, open: b.open, high: b.high, low: b.low, close: b.close, color: c, wickColor: c, borderColor: c };
   }
   const v = p ? p.vals[0][i] : NaN;
