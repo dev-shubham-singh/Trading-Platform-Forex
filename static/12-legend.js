@@ -185,9 +185,16 @@ function legend(idx) {
     const zinfo = i.zones === false ? 'zones off' : zn ? `<b>${zn} zone${zn > 1 ? 's' : ''}</b>` : `<span style="color:var(--muted)">no zone yet (needs HH${zf}; try bias 0 or zone from 1)</span>`;
     html += `<div>${eye(i)}<span style="color:${i.color}">${label(i)}</span> <span style="color:var(--text)">${fmt(r.smma[k])}</span> &nbsp;&middot;&nbsp; bias ${bt} &nbsp;&middot;&nbsp; ${st} &nbsp;&middot;&nbsp; ${zinfo}</div>`;
   });
-  inds.filter(i => !['bos', 'stretch', 'pivot', 'pdhl', 'vwap', 'atr', 'hl', 'macd', 'vol', 'hdoji', 'hswitch', 'chop', 'htf', 'burke', 'vprof', 'foot', 'cvd', 'push', 'sess', 'pconf', 'ztrade', 'cpiv', 'rko'].includes(i.type) && i.visible !== false && i.vals).forEach(i => {
+  inds.filter(i => !['bos', 'stretch', 'pivot', 'pdhl', 'vwap', 'atr', 'hl', 'macd', 'vol', 'hdoji', 'hswitch', 'chop', 'htf', 'burke', 'vprof', 'foot', 'cvd', 'push', 'sess', 'pconf', 'ztrade', 'cpiv', 'rko', 'xover'].includes(i.type) && i.visible !== false && i.vals).forEach(i => {
     const v = i.vals.map(a => fmt(a[idx])).join(' / ');
     html += `<div>${eye(i)}<span style="color:${i.color}">${label(i)}</span> <span style="color:var(--text)">${v}</span></div>`;
+  });
+  inds.filter(i => i.type === 'xover' && i.visible !== false && i.vals && i.st).forEach(i => {
+    const s = i.st[idx], f = i.vals[0][idx], e = i.vals[1][idx];
+    const run = i.runFrom >= 0 && raw[i.runFrom] ? ` since ${tstr(raw[i.runFrom][0])}` : '';
+    html += `<div>${eye(i)}<span style="color:var(--text)">${label(i)}</span> <span style="color:${i.cSm}">SMMA ${i.smLen}</span> ${fmt(f)} ` +
+      `<span style="color:${i.cEm}">EMA ${i.emLen}</span> ${fmt(e)} &middot; ` +
+      (s ? `<b style="color:${s > 0 ? i.cUp : i.cDn}">${s > 0 ? 'GREEN' : 'RED'}</b>${idx === ha.length - 1 ? run : ''}` : '<span style="color:var(--muted)">needs more candles</span>') + '</div>';
   });
   inds.filter(i => i.visible === false).forEach(i => {
     html += `<div style="opacity:.6">${eye(i)}<span style="text-decoration:line-through">${label(i)}</span><span>hidden</span></div>`;

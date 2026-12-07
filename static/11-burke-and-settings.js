@@ -237,6 +237,7 @@ function labelBase(ind) {
   if (ind.type === 'cpiv') return 'Candle pivots';
   if (ind.type === 'rko') return 'Renko overlay';
   if (ind.type === 'push') return `Push count (SMMA ${ind.smLen}${ind.sIv ? ' ' + ind.sIv : ''})`;
+  if (ind.type === 'xover') return ind.main === 'ema' ? `EMA ${ind.emLen} x SMMA ${ind.smLen} cross` : `SMMA ${ind.smLen} x EMA ${ind.emLen} cross`;
   return ind.type === 'bb' ? `BB ${ind.len} ${ind.mult}` : `${ind.type.toUpperCase()} ${ind.len}`;
 }
 function makeSeries(ind) {
@@ -297,6 +298,13 @@ function makeSeries(ind) {
         priceLineVisible: false, lastValueVisible: true, crosshairMarkerVisible: false, title: t })));
     return;
   }
+  if (ind.type === 'xover') {                                       // the SMMA line and the EMA line (hidden when only the candle colours are wanted)
+    const sm = ind.main !== 'ema';
+    [[ind.cSm, `SMMA ${ind.smLen}${sm ? ' (main)' : ''}`], [ind.cEm, `EMA ${ind.emLen}${sm ? '' : ' (main)'}`]].forEach(([c, t]) =>
+      ind.series.push(chart.addLineSeries({ color: c, lineWidth: ind.width || 2, visible: ind.visible !== false && ind.lines !== false,
+        priceLineVisible: false, lastValueVisible: ind.lines !== false, crosshairMarkerVisible: false, title: t })));
+    return;
+  }
   const count = ind.type === 'bos' ? 0 : ind.type === 'bb' ? 3 : 1;
   for (let i = 0; i < count; i++) {
     ind.series.push(chart.addLineSeries({
@@ -319,7 +327,8 @@ function fullData(ind) {
     for (let k = 0; k < v.length; k++) if (!isNaN(v[k])) d.push({ time: raw[k][0], value: v[k] });
     s.setData(d);
   });
-  if (ind.type === 'smma') repaintBars(null);
+  if (ind.type === 'xover') xoverSt(ind, 0);
+  if (ind.type === 'smma' || ind.type === 'xover') repaintBars(null);
 }
 function tailData(ind, first) {
   if (ind.tfLive && mtfLen(ind)) return fullData(ind);            // the forming higher candle moves every older bar of its period
@@ -332,7 +341,8 @@ function tailData(ind, first) {
     const v = ind.vals[j];
     for (let k = first; k < v.length; k++) if (!isNaN(v[k])) s.update({ time: raw[k][0], value: v[k] });
   });
-  if (ind.type === 'smma' && ind.paint) repaintBars(first);
+  if (ind.type === 'xover') xoverSt(ind, first);
+  if ((ind.type === 'smma' || ind.type === 'xover') && ind.paint) repaintBars(first);
 }
 function saveInds() {
   const flat = inds.map(ind => Object.fromEntries(Object.entries(ind).filter(([k, v]) => v === null || typeof v !== 'object')));
@@ -765,6 +775,22 @@ function renderPanel() {
       `<label>Up <input type="color" data-k="cUp" value="${ind.cUp}"></label>` +
       `<label>Down <input type="color" data-k="cDn" value="${ind.cDn}"></label>` +
       `<button class="x" title="Remove">Remove</button>`;
+    else if (ind.type === 'xover') row.innerHTML =
+      `<input type="checkbox" data-k="visible" ${ind.visible !== false ? 'checked' : ''} title="Show/hide">` +
+      `<b style="width:auto">SMMA / EMA cross</b>` +
+      `<label>SMMA <input type="number" min="1" max="2000" step="1" data-k="smLen" value="${ind.smLen}"></label>` +
+      `<label>EMA <input type="number" min="1" max="2000" step="1" data-k="emLen" value="${ind.emLen}"></label>` +
+      `<label title="The crossover that counts. SMMA main: candles are green while the SMMA is above the EMA and red while it is below, so they only change colour when the SMMA crosses the EMA. EMA main is the mirror: green while the EMA is above the SMMA.">Main ` +
+      `<select data-k="main">` + opt('main', 'smma', 'SMMA (green when above EMA)') + opt('main', 'ema', 'EMA (green when above SMMA)') + `</select></label>` +
+      `<label>Source <select data-k="src"><option value="ha" ${ind.src !== 'real' ? 'selected' : ''}>HA close</option><option value="real" ${ind.src === 'real' ? 'selected' : ''}>Real close</option></select></label>` +
+      `<label title="Colour every candle (body, wick, border) green or red from the last crossover until the next one"><input type="checkbox" data-k="paint" ${ind.paint !== false ? 'checked' : ''}> Colour candles</label>` +
+      `<label title="Show the SMMA and EMA lines. Untick to see only the candle colours."><input type="checkbox" data-k="lines" ${ind.lines !== false ? 'checked' : ''}> Show lines</label>` +
+      `<label title="Candle colour while the main line is above the other">Up <input type="color" data-k="cUp" value="${ind.cUp}"></label>` +
+      `<label title="Candle colour while the main line is below the other">Down <input type="color" data-k="cDn" value="${ind.cDn}"></label>` +
+      `<label>SMMA line <input type="color" data-k="cSm" value="${ind.cSm}"></label>` +
+      `<label>EMA line <input type="color" data-k="cEm" value="${ind.cEm}"></label>` +
+      `<label>Width <select data-k="width">${[1, 2, 3, 4].map(w => `<option ${w == ind.width ? 'selected' : ''}>${w}</option>`).join('')}</select></label>` +
+      `<button class="x" title="Remove">Remove</button>`;
     else row.innerHTML =
       `<input type="checkbox" data-k="visible" ${ind.visible !== false ? 'checked' : ''} title="Show/hide">` +
       `<b>${ind.type === 'bb' ? 'BB' : ind.type.toUpperCase()}</b>` +
@@ -798,6 +824,14 @@ function renderPanel() {
           else { const v = Number(el.value); if (!(v > 0 || ((k === 'wm' || k === 'box') && v === 0))) return; ind[k] = v; }
           if (k === 'mode' || k === 'lock') { if (k === 'lock') ind.fzKey = ''; saveInds(); renderPanel(); }
           bump(); saveInds(); legend(null); return;
+        }
+        if (ind.type === 'xover' && k !== 'tf' && k !== 'tfLive') {
+          if (el.type === 'checkbox') ind[k] = el.checked;
+          else if (el.type === 'color' || k === 'main' || k === 'src') ind[k] = el.value;
+          else if (k === 'width') ind.width = Number(el.value);
+          else { const v = Math.floor(Number(el.value)); if (!(v >= 1)) return; ind[k] = Math.min(2000, v); }
+          makeSeries(ind); if (raw.length) fullData(ind);
+          saveInds(); legend(null); return;
         }
         if (ind.type === 'cpiv') {
           if (el.type === 'checkbox') ind[k] = el.checked;

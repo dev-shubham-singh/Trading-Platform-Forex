@@ -105,9 +105,14 @@ const lineData = b => ({ time: b.time, value: b.close });
    timeframe, so a 5m SMMA can colour the candles of a 15 second chart. */
 function painter() {
   if (ctype === 'kagi' || ctype === 'line' || vcOn() || hideC) return null;
-  return inds.find(i => i.type === 'smma' && i.paint && i.visible !== false && i.vals && i.vals[0]) || null;
+  return inds.find(i => (i.type === 'smma' || i.type === 'xover') && i.paint && i.visible !== false && i.vals && i.vals[0]) || null;
 }
 function paintBar(b, i, p) {
+  if (p && p.type === 'xover') {                       // crossover: the colour is the side the main line is on
+    const s = p.st ? p.st[i] : 0; if (!s) return b;
+    const c = s > 0 ? (p.cUp || '#26a69a') : (p.cDn || '#ef5350');
+    return { time: b.time, open: b.open, high: b.high, low: b.low, close: b.close, color: c, wickColor: c, borderColor: c };
+  }
   const v = p ? p.vals[0][i] : NaN;
   if (!p || isNaN(v) || b.close === v) return b;
   const c = b.close > v ? (p.pcUp || '#26a69a') : (p.pcDn || '#ef5350');

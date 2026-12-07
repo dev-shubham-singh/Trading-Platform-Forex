@@ -339,3 +339,9 @@ When you change symbol or interval the candles are drawn first; the indicators (
 - The request for the chart you left is cancelled (frees the browser connection and the server thread).
 - The pivot self-check never runs while a chart is loading, and backs off if it is slow.
 - Server: when several requests ask for a symbol that is not loaded yet, only one loads its ticks (the others wait and share it). Ticks of the last 4 symbols stay in memory (`STORES_KEEP`), chart builders of the last 6.
+
+## SMMA / EMA crossover candles
+Indicators > **SMMA / EMA cross candles**. Pick the SMMA length (default 50) and EMA length (default 200), and which one is the **main** line.
+Every candle is green while the main line is above the other and red while it is below, so the colour only changes at a crossover and all
+candles between two crossovers share one colour (body, wick and border). Options: HA or real close, colour candles on/off, show lines on/off
+(candle colours only), colours, line width, and the usual higher-timeframe option. The legend shows the current colour and since when.

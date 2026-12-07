@@ -115,10 +115,26 @@ function pushRun(ind) {                       // the calculation is shared by th
   return ind._pr;
 }
 function calc(ind) { return mtf(ind, calcNow); }
+/* SMMA / EMA crossover: every candle gets the side the MAIN line is on. Main above the other = +1 (green), below = -1 (red);
+   it flips only when the two lines cross, so all candles between two crossovers share one colour. 0 = not enough data yet. */
+function xoverSt(ind, from) {
+  const a = ind.vals[0], b = ind.vals[1], n = a.length, M = ind.main === 'ema' ? b : a, O = ind.main === 'ema' ? a : b;
+  if (!from || !ind.st || ind.st.length < from) { ind.st = new Array(n); from = 0; }
+  const st = ind.st; let prev = from > 0 ? st[from - 1] || 0 : 0;
+  for (let k = from; k < n; k++) {
+    const m = M[k], o = O[k];
+    if (isNaN(m) || isNaN(o)) prev = 0; else if (m > o) prev = 1; else if (m < o) prev = -1;
+    st[k] = prev;
+  }
+  st.length = n;
+  let x = n - 1; while (x > 0 && st[x - 1] === st[n - 1] && st[x - 1] !== 0) x--;          // first candle of the current colour run
+  ind.runFrom = st[n - 1] ? x : -1;
+}
 function calcNow(ind) {
   if (ind.type === 'push') return [raw.length ? pushRun(ind).smma : []];
   if (ind.type === 'stretch') return stretchLines(ha, ind);
   const src = ind.src === 'real' ? raw.map(r => r[4]) : ha.map(b => b.close);
+  if (ind.type === 'xover') return [smma(src, Math.max(1, Math.floor(ind.smLen) || 1)), ema(src, Math.max(1, Math.floor(ind.emLen) || 1))];
   const n = Math.max(1, Math.floor(ind.len) || 1);
   if (ind.type === 'ema') return [ema(src, n)];
   if (ind.type === 'smma') return [smma(src, n)];

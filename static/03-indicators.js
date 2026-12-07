@@ -3,7 +3,8 @@ const DOJI_TFS = ['1m', '3m', '5m', '15m', '30m', '1h', '4h'];
 const SW_TFS = ['5s', '15s', '30s', '1m', '3m', '5m', '15m', '30m', '1h', '4h'];
 const IND_DEFAULTS = {
   ema: { len: 21, color: '#f7c948' }, smma: { len: 50, color: '#e040fb', paint: false, pcUp: '#26a69a', pcDn: '#ef5350' },
-  sma: { len: 20, color: '#26c6da' }, bb: { len: 20, mult: 2, color: '#2962ff' },
+  sma: { len: 20, color: '#26c6da' },
+  xover: { smLen: 50, emLen: 200, main: 'smma', paint: true, lines: true, cUp: '#26a69a', cDn: '#ef5350', cSm: '#e040fb', cEm: '#f7c948', width: 2 }, bb: { len: 20, mult: 2, color: '#2962ff' },
   bos: { level: 'wick', show: 'flips', boxes: true, trend: true, sellColor: '#ef5350', buyColor: '#26a69a' },
   pivot: { iv: '15m', ptype: 'traditional', nlev: 3, labels: true, prices: true, history: true, fit: true,
            cP: '#f7c948', cR: '#ef5350', cS: '#26a69a', width: 1 },
@@ -740,7 +741,7 @@ function sma(x, n) {
    like the chart), then every chart candle shows the value of the higher candle it belongs to. Closed mode (default):
    the value of the last CLOSED higher candle, so nothing repaints and nothing looks into the future. Live mode also
    follows the higher candle that is still forming. The timeframe must be longer than the chart interval. */
-const MTF_TYPES = ['ema', 'smma', 'sma', 'bb', 'macd', 'atr'];
+const MTF_TYPES = ['ema', 'smma', 'sma', 'bb', 'macd', 'atr', 'xover'];
 const MTF_PRESETS = ['1s', '5s', '10s', '15s', '30s', '1m', '2m', '3m', '5m', '10m', '15m', '30m', '1h', '2h', '4h', '1d'];
 document.getElementById('mtflist').innerHTML = MTF_PRESETS.map(v => `<option value="${v}">`).join('');
 function mtfLen(ind) {
